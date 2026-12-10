@@ -23,7 +23,7 @@ import CodeDrawer from "./CodeDrawer";
 import SaveDialog from "./SaveDialog";
 import UnsavedChangesDialog from "./UnsavedChangesDialog";
 
-const TABS = ["Params", "Auth", "Headers", "Body"] as const;
+const TABS = ["Params", "Auth", "Headers", "Body", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function RequestPane() {
@@ -81,6 +81,7 @@ export default function RequestPane() {
       return draft.headers.filter((h) => h.enabled && h.key).length || null;
     if (t === "Auth") return draft.auth.type === "none" ? null : "•";
     if (t === "Body") return draft.body.mode === "none" ? null : "•";
+    if (t === "Settings") return draft.followRedirects === false ? "•" : null;
     return null;
   };
 
@@ -249,6 +250,27 @@ export default function RequestPane() {
           />
         )}
         {tab === "Body" && <BodyEditor />}
+        {tab === "Settings" && (
+          <div className="flex max-w-xl flex-col gap-1 text-sm">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={draft.followRedirects !== false}
+                onChange={(e) =>
+                  updateDraft({
+                    followRedirects: e.target.checked ? undefined : false,
+                  })
+                }
+                className="accent-orange-500"
+              />
+              Follow redirects
+            </label>
+            <p className="pl-6 text-xs text-zinc-500">
+              When off, a 3xx response is shown as is, with its Location and
+              cookies. When on, cookies set along the way are still listed.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
