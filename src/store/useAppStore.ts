@@ -26,6 +26,7 @@ import {
   updateNode,
 } from "@/lib/tree";
 import { newMockRoute, planMockRequest, uniqueSlug } from "@/lib/mock";
+import { createSafeStorage, isQuotaError } from "@/lib/safeStorage";
 import { paramsFromUrl, urlWithParams } from "@/lib/url";
 import { newRequest, uid } from "@/lib/utils";
 import { variableMap } from "@/lib/variables";
@@ -79,6 +80,8 @@ export interface AppState {
   /** The theme actually shown ("system" resolved). Not persisted. */
   resolvedTheme: "light" | "dark";
   setResolvedTheme: (theme: "light" | "dark") => void;
+  /** Why the last save to localStorage failed, if it did. Not persisted. */
+  storageError: string | null;
 
   /** The request currently open in the builder. */
   draft: RequestDraft;
@@ -202,6 +205,8 @@ function defaultEnvironments(): Environment[] {
 }
 
 export const HISTORY_LIMIT = 100;
+/** Raw bodies longer than this (in characters) aren't kept in history. */
+export const HISTORY_BODY_LIMIT = 32 * 1024;
 const MOCK_SYNC_DELAY_MS = 400;
 
 /** Pending saves of mock servers to the API, keyed by server id. */
@@ -235,10 +240,15 @@ export function addToHistory(
   result: ProxyResult,
 ): HistoryEntry[] {
   const mocked = result.ok && result.mock ? { mocked: true } : {};
+  const request = structuredClone({ ...draft, savedId: undefined });
+  // Big bodies would fill localStorage quickly (#17), so leave them out.
+  const bodyDropped = request.body.raw.length > HISTORY_BODY_LIMIT;
+  if (bodyDropped) request.body.raw = "";
   const entry: HistoryEntry = {
     id: uid(),
     sentAt: new Date().toISOString(),
-    request: structuredClone({ ...draft, savedId: undefined }),
+    request,
+    ...(bodyDropped ? { bodyDropped: true } : {}),
     ...(result.ok
       ? { status: result.status, timeMs: result.timeMs }
       : { error: result.error, timeMs: result.timeMs }),
@@ -254,6 +264,23 @@ export const selectSending = (s: AppState): boolean =>
 export function selectActiveEnvironment(s: AppState): Environment | undefined {
   return s.environments.find((e) => e.id === s.activeEnvironmentId);
 }
+
+/**
+ * localStorage for the persisted state: batched writes that never throw. When
+ * a write fails, `storageError` explains it (and clears once one succeeds).
+ */
+export const appStorage = createSafeStorage(
+  () => localStorage,
+  (error) => {
+    const message = !error
+      ? null
+      : isQuotaError(error)
+        ? "Browser storage is full, so recent changes aren't being saved. Clear history or export and delete collections you don't need."
+        : `Changes couldn't be saved: ${error.message}`;
+    if (useAppStore.getState().storageError !== message)
+      useAppStore.setState({ storageError: message });
+  },
+);
 
 export const useAppStore = create<AppState>()(
   persist(
@@ -326,6 +353,7 @@ export const useAppStore = create<AppState>()(
         setTheme: (theme) => set({ theme }),
         resolvedTheme: "dark",
         setResolvedTheme: (resolvedTheme) => set({ resolvedTheme }),
+        storageError: null,
 
         ...(() => {
           const draft = newRequest({
@@ -680,7 +708,7 @@ export const useAppStore = create<AppState>()(
     {
       name: STORAGE_KEY,
       version: 3,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => appStorage),
       partialize: (s) => ({
         theme: s.theme,
         draft: s.draft,
