@@ -1,0 +1,13 @@
+name: API Tester CodeQL config
+
+queries:
+  - uses: security-and-quality
+
+query-filters:
+  # /api/proxy exists to send requests to URLs the user types in, so
+  # "request URL depends on user input" (SSRF) is its purpose, not a bug.
+  # Accepted by the repo owner on 2026-12-10. The README warns not to expose
+  # the proxy publicly without auth or an allowlist. Revisit this if any other
+  # server code starts making outbound requests.
+  - exclude:
+      id: js/request-forgery
