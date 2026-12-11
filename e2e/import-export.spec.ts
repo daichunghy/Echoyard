@@ -41,12 +41,12 @@ test("detects the format of an imported file and previews it", async ({
 
   // Formats that aren't supported yet say so.
   await dialog.getByLabel("File to import").setInputFiles({
-    name: "pets.yaml",
-    mimeType: "application/yaml",
-    buffer: Buffer.from("openapi: 3.0.0\ninfo:\n  title: Pets\n"),
+    name: "old.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"_type":"export","__export_format":3}'),
   });
   await expect(dialog.getByLabel("Import preview")).toContainText(
-    "OpenAPI / Swagger import isn't supported yet",
+    "Insomnia export format 3 isn't supported",
   );
 
   // A Postman collection with variables.
@@ -255,4 +255,228 @@ test("backs up all data and restores it without replacing anything", async ({
       .getByLabel("History")
       .getByRole("button", { name: new RegExp(`${ECHO}/backed-up`) }),
   ).toBeVisible();
+});
+
+test("imports an OpenAPI YAML file and exports a collection as OpenAPI", async ({
+  page,
+}) => {
+  const dialog = await openImport(page);
+  await dialog.getByLabel("File to import").setInputFiles({
+    name: "echo.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from(
+      [
+        "openapi: 3.0.3",
+        "info:",
+        "  title: Echo API",
+        "  version: '1'",
+        "servers:",
+        `  - url: ${ECHO}`,
+        "paths:",
+        "  /users/{id}:",
+        "    get:",
+        "      summary: Get user",
+        "      tags: [users]",
+        "      parameters:",
+        "        - name: id",
+        "          in: path",
+        "          required: true",
+        "          schema: { type: string, example: '7' }",
+        "        - name: verbose",
+        "          in: query",
+        "          required: true",
+        "          schema: { type: boolean }",
+        "  /users:",
+        "    post:",
+        "      summary: Create user",
+        "      tags: [users]",
+        "      requestBody:",
+        "        content:",
+        "          application/json:",
+        "            example: { name: Ada }",
+        "  /health:",
+        "    get:",
+        "      operationId: health",
+      ].join("\n"),
+    ),
+  });
+  await expect(dialog.getByLabel("Import preview")).toHaveText(
+    'OpenAPI 3.0.3 "Echo API": found 3 requests in 2 folders, 1 environment.',
+  );
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText(
+    'added as the environment "Echo API", now active',
+  );
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  // The request works against the server from the spec.
+  const api = item(page, "Echo API");
+  await api.getByRole("treeitem", { name: "Get user" }).click();
+  await expect(page.getByLabel("Request URL")).toHaveValue(
+    "{{baseUrl}}/users/{{id}}?verbose=true",
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Response status")).toContainText("200");
+  await page.getByRole("button", { name: "Raw" }).click();
+  const echoed = JSON.parse(
+    await page.getByRole("textbox", { name: "Response body" }).innerText(),
+  );
+  expect(echoed.path).toBe("/users/7");
+  expect(echoed.query).toEqual({ verbose: "true" });
+
+  // Export it back out, as YAML and as JSON.
+  await api.locator("> div").hover();
+  await page.getByRole("button", { name: "Actions for Echo API" }).click();
+  let downloadPromise = page.waitForEvent("download");
+  await page
+    .getByRole("menuitem", { name: "Export as OpenAPI 3.0 (YAML)" })
+    .click();
+  let download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("Echo_API.openapi.yaml");
+  const yaml = readFileSync(await download.path(), "utf8");
+  expect(yaml).toContain("openapi: 3.0.3");
+  expect(yaml).toContain("/users/{id}:");
+  expect(yaml).toContain(`default: ${ECHO}`);
+
+  await api.locator("> div").hover();
+  await page.getByRole("button", { name: "Actions for Echo API" }).click();
+  downloadPromise = page.waitForEvent("download");
+  await page
+    .getByRole("menuitem", { name: "Export as OpenAPI 3.0 (JSON)" })
+    .click();
+  download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("Echo_API.openapi.json");
+  const json = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(json.paths["/users"].post).toMatchObject({
+    summary: "Create user",
+    tags: ["users"],
+    requestBody: {
+      content: { "application/json": { example: { name: "Ada" } } },
+    },
+  });
+  expect(json.paths["/users/{id}"].get.parameters[0]).toMatchObject({
+    name: "id",
+    in: "path",
+    example: "7",
+  });
+
+  // Other YAML is refused with a clear message.
+  const again = await openImport(page);
+  await again.getByLabel("File to import").setInputFiles({
+    name: "compose.yaml",
+    mimeType: "application/yaml",
+    buffer: Buffer.from("services:\n  web:\n    image: nginx\n"),
+  });
+  await expect(again.getByLabel("Import preview")).toContainText(
+    "This YAML isn't an OpenAPI, Swagger or Insomnia document",
+  );
+});
+
+test("imports a HAR file from browser dev tools", async ({ page }) => {
+  const dialog = await openImport(page);
+  await dialog.getByLabel("File to import").setInputFiles({
+    name: "session.har",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        log: {
+          version: "1.2",
+          creator: { name: "WebInspector", version: "537.36" },
+          entries: [
+            {
+              request: {
+                method: "POST",
+                url: `${ECHO}/orders?expand=items`,
+                headers: [
+                  { name: ":authority", value: `localhost:${ECHO_PORT}` },
+                  { name: "content-length", value: "14" },
+                  { name: "x-trace", value: "har" },
+                  { name: "content-type", value: "application/json" },
+                ],
+                cookies: [{ name: "sid", value: "abc" }],
+                postData: {
+                  mimeType: "application/json",
+                  text: '{"item":"tea"}',
+                },
+              },
+              response: { status: 201 },
+            },
+            {
+              request: {
+                method: "GET",
+                url: "data:image/png;base64,AAAA",
+                headers: [],
+              },
+              response: { status: 200 },
+            },
+          ],
+        },
+      }),
+    ),
+  });
+  const preview = dialog.getByLabel("Import preview");
+  await expect(preview).toContainText(
+    'HAR file "session": found 1 request to 1 host.',
+  );
+  await expect(preview).toContainText(
+    "1 request(s) with data:, blob: or other non-HTTP URLs were skipped.",
+  );
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog.getByRole("status")).toContainText(
+    'Imported "session" with 1 request, a folder per host.',
+  );
+  await dialog.getByRole("button", { name: "Done" }).click();
+
+  await item(page, "session")
+    .getByRole("treeitem", { name: `localhost:${ECHO_PORT}` })
+    .getByRole("treeitem", { name: "POST /orders" })
+    .click();
+  await expect(page.getByLabel("Request URL")).toHaveValue(
+    `${ECHO}/orders?expand=items`,
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Response status")).toContainText("200");
+  await page.getByRole("button", { name: "Raw" }).click();
+  const echoed = JSON.parse(
+    await page.getByRole("textbox", { name: "Response body" }).innerText(),
+  );
+  expect(echoed.headers["x-trace"]).toBe("har");
+  expect(echoed.headers.cookie).toBe("sid=abc");
+  expect(echoed.body).toBe('{"item":"tea"}');
+});
+
+test("exports history as a HAR file", async ({ page }) => {
+  await page.getByLabel("Request URL").fill(`${ECHO}/first?n=1`);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Response status")).toContainText("200");
+  await page.getByLabel("HTTP method").selectOption("DELETE");
+  await page.getByLabel("Request URL").fill(`${ECHO}/second?status=404`);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Response status")).toContainText("404");
+
+  await page.getByRole("tab", { name: "History" }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export as HAR" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(
+    /^echoyard-history-\d{4}-\d{2}-\d{2}\.har$/,
+  );
+  const har = JSON.parse(readFileSync(await download.path(), "utf8"));
+  expect(har.log.version).toBe("1.2");
+  expect(har.log.creator.name).toBe("Echoyard");
+  expect(har.log.comment).toContain("only their status and timing");
+  expect(har.log.entries).toHaveLength(2);
+  expect(har.log.entries[0]).toMatchObject({
+    request: {
+      method: "GET",
+      url: `${ECHO}/first?n=1`,
+      queryString: [{ name: "n", value: "1" }],
+    },
+    response: { status: 200 },
+  });
+  expect(har.log.entries[1]).toMatchObject({
+    request: { method: "DELETE", url: `${ECHO}/second?status=404` },
+    response: { status: 404 },
+  });
+  expect(har.log.entries[1].time).toBeGreaterThanOrEqual(0);
 });
