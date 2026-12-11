@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface MenuItem {
   label: string;
   icon?: ReactNode;
+  /** Tooltip shown on hover, e.g. what the action produces. */
+  title?: string;
   onSelect: () => void;
   danger?: boolean;
 }
@@ -22,6 +24,9 @@ export default function Menu({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  // Fixed-position tooltip so the sidebar's scroll area doesn't clip it.
+  const [tip, setTip] = useState<{ text: string; x: number; y: number }>();
+  const baseId = useId();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -52,33 +57,58 @@ export default function Menu({
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="rounded p-0.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+        className="rounded p-0.5 text-muted hover:bg-selected hover:text-fg"
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute top-full right-0 z-40 mt-1 min-w-40 rounded-md border border-zinc-200 bg-white py-1 text-sm shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+          className="absolute top-full right-0 z-40 mt-1 min-w-48 rounded-md border border-line bg-raised p-1 text-sm shadow-float"
         >
-          {items.map((item) => (
+          {items.map((item, i) => (
             <button
               key={item.label}
               role="menuitem"
+              aria-describedby={item.title ? `${baseId}-${i}` : undefined}
+              onMouseEnter={(e) => {
+                if (!item.title) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                setTip({
+                  text: item.title,
+                  x: r.right + 8,
+                  y: r.top + r.height / 2,
+                });
+              }}
+              onMouseLeave={() => setTip(undefined)}
               onClick={(e) => {
                 e.stopPropagation();
                 setOpen(false);
                 item.onSelect();
               }}
               className={cn(
-                "flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                "flex w-full items-center gap-2 rounded px-3 py-1.5 text-left whitespace-nowrap hover:bg-hover",
                 item.danger && "text-rose-600 dark:text-rose-400",
               )}
             >
               {item.icon}
               {item.label}
+              {item.title && (
+                <span id={`${baseId}-${i}`} className="sr-only">
+                  {item.title}
+                </span>
+              )}
             </button>
           ))}
+        </div>
+      )}
+      {open && tip && (
+        <div
+          role="tooltip"
+          style={{ left: tip.x, top: tip.y }}
+          className="pointer-events-none fixed z-50 w-60 -translate-y-1/2 rounded-md border border-line bg-raised px-2.5 py-1.5 text-xs text-fg-soft shadow-float"
+        >
+          {tip.text}
         </div>
       )}
     </div>

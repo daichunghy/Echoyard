@@ -1,5 +1,6 @@
 "use client";
 
+import EmptyState from "@/components/ui/EmptyState";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -10,6 +11,7 @@ import {
   Copy,
   CornerDownRight,
   HardDrive,
+  Loader2,
   Search,
   Send,
   Server,
@@ -40,8 +42,8 @@ const tabClass = (active: boolean) =>
   cn(
     "-mb-px py-2",
     active
-      ? "border-b-2 border-orange-500 font-medium"
-      : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200",
+      ? "border-b-2 border-brand-500 font-medium"
+      : "text-muted hover:text-fg",
   );
 
 function languageOf(contentType: string): CodeLanguage {
@@ -59,26 +61,37 @@ export default function ResponsePane() {
 
   if (!result) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-zinc-500">
-        <Send className="h-6 w-6" />
-        {sending ? "Sending…" : "Enter a URL and click Send to get a response."}
+      <div className="flex h-full">
+        {sending ? (
+          <EmptyState icon={Loader2} title="Sending request…" />
+        ) : (
+          <EmptyState icon={Send} title="No response yet">
+            Enter a URL and hit <strong className="text-fg-soft">Send</strong>.
+            The status, headers, cookies and body will show up here.
+          </EmptyState>
+        )}
       </div>
     );
   }
 
   if (!result.ok) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm">
-        <AlertTriangle className="h-6 w-6 text-rose-500" />
-        <p className="font-medium">Request failed</p>
-        <p className="max-w-xl text-zinc-500">{result.error}</p>
+      <div className="flex h-full">
+        <EmptyState
+          icon={AlertTriangle}
+          title="Request failed"
+          tone="danger"
+          className="max-w-xl"
+        >
+          {result.error}
+        </EmptyState>
       </div>
     );
   }
 
   return (
     <div className={cn("flex h-full flex-col", sending && "opacity-60")}>
-      <div className="flex items-center justify-between border-b border-zinc-200 px-3 dark:border-zinc-800">
+      <div className="flex items-center justify-between border-b border-line px-3">
         <div
           className="flex gap-4 text-sm"
           role="tablist"
@@ -106,7 +119,7 @@ export default function ResponsePane() {
         >
           {result.mock && (
             <span
-              className="flex items-center gap-1 rounded bg-violet-500/15 px-2 py-0.5 font-medium text-violet-700 dark:text-violet-300"
+              className="flex items-center gap-1 rounded-full bg-violet-500/15 px-2.5 py-0.5 font-medium text-violet-700 ring-1 ring-violet-500/30 ring-inset dark:text-violet-300"
               title={
                 result.mock.route
                   ? `Answered by the route "${result.mock.route}" of the mock server "${result.mock.server}"`
@@ -119,7 +132,7 @@ export default function ResponsePane() {
           )}
           {result.redirects && (
             <span
-              className="flex items-center gap-1 text-zinc-500"
+              className="flex items-center gap-1 text-muted"
               title={result.redirects
                 .map((r) => `${r.status} ${r.url} → ${r.location}`)
                 .join("\n")}
@@ -131,21 +144,21 @@ export default function ResponsePane() {
           )}
           <span
             className={cn(
-              "rounded px-2 py-0.5 font-semibold",
+              "tabular rounded-full px-2.5 py-0.5 font-semibold ring-1 ring-inset",
               statusColor(result.status),
             )}
           >
             {result.status} {result.statusText}
           </span>
           <span
-            className="flex items-center gap-1 text-zinc-500"
+            className="tabular flex items-center gap-1 text-muted"
             title="Response time"
           >
             <Clock className="h-3.5 w-3.5" />
             {result.timeMs} ms
           </span>
           <span
-            className="flex items-center gap-1 text-zinc-500"
+            className="tabular flex items-center gap-1 text-muted"
             title="Response size"
           >
             <HardDrive className="h-3.5 w-3.5" />
@@ -154,7 +167,7 @@ export default function ResponsePane() {
           {!result.mock && result.bodyEncoding === "utf8" && (
             <button
               onClick={() => setMockTarget(mockFromResponse(result))}
-              className="flex items-center gap-1 rounded border border-zinc-300 px-1.5 py-0.5 text-zinc-600 hover:border-orange-500 dark:border-zinc-700 dark:text-zinc-300"
+              className="flex items-center gap-1 rounded border border-line-strong px-1.5 py-0.5 text-fg-soft hover:bg-hover"
               title="Create a mock route that returns this response"
             >
               <Server className="h-3.5 w-3.5" />
@@ -181,14 +194,11 @@ export default function ResponsePane() {
             <table className="w-full text-xs">
               <tbody>
                 {result.headers.map(([k, v], i) => (
-                  <tr
-                    key={i}
-                    className="border-b border-zinc-100 dark:border-zinc-900"
-                  >
+                  <tr key={i} className="border-b border-line-faint">
                     <td className="w-1/3 px-3 py-1.5 font-mono font-medium">
                       {k}
                     </td>
-                    <td className="px-3 py-1.5 font-mono break-all text-zinc-600 dark:text-zinc-400">
+                    <td className="px-3 py-1.5 font-mono break-all text-muted">
                       {v}
                     </td>
                   </tr>
@@ -279,7 +289,7 @@ function BodyView({ result }: { result: ProxyResponse }) {
 
   if (binary) {
     return (
-      <p className="p-4 text-sm text-zinc-500">
+      <p className="p-4 text-sm text-muted">
         Binary response ({result.contentType || "unknown type"},{" "}
         {formatBytes(result.sizeBytes)}) can&apos;t be shown as text.
       </p>
@@ -301,23 +311,22 @@ function BodyView({ result }: { result: ProxyResponse }) {
     });
 
   const showTree = view === "pretty" && json.ok;
-  const iconButton =
-    "rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200";
+  const iconButton = "rounded p-1 text-muted hover:bg-hover hover:text-fg";
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-zinc-100 px-3 py-1.5 dark:border-zinc-900">
-        <div className="flex overflow-hidden rounded-md border border-zinc-200 text-xs dark:border-zinc-800">
+      <div className="flex items-center gap-2 border-b border-line-faint px-3 py-1.5">
+        <div className="flex rounded-md bg-hover p-0.5 text-xs">
           {(["pretty", "raw"] as const).map((v) => (
             <button
               key={v}
               onClick={() => setView(v)}
               aria-pressed={view === v}
               className={cn(
-                "px-2 py-0.5 capitalize",
+                "rounded px-2 py-0.5 capitalize",
                 view === v
-                  ? "bg-orange-500 text-white"
-                  : "hover:bg-zinc-100 dark:hover:bg-zinc-800",
+                  ? "bg-thumb font-medium text-fg shadow-sm"
+                  : "text-muted hover:text-fg",
               )}
             >
               {v}
@@ -327,8 +336,8 @@ function BodyView({ result }: { result: ProxyResponse }) {
 
         {showTree && (
           <>
-            <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-zinc-200 px-2 py-0.5 text-xs focus-within:border-orange-500 dark:border-zinc-800">
-              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-xs focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20">
+              <Search className="h-3.5 w-3.5 shrink-0 text-subtle" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -337,7 +346,7 @@ function BodyView({ result }: { result: ProxyResponse }) {
                 className="min-w-0 flex-1 bg-transparent outline-none"
               />
               {search && (
-                <span className="shrink-0 text-zinc-500" aria-live="polite">
+                <span className="shrink-0 text-muted" aria-live="polite">
                   {matchCount} {matchCount === 1 ? "match" : "matches"}
                 </span>
               )}
@@ -369,7 +378,7 @@ function BodyView({ result }: { result: ProxyResponse }) {
           </>
         )}
         {!showTree && (
-          <span className="flex-1 text-xs text-zinc-500">
+          <span className="flex-1 text-xs text-muted">
             Press Ctrl/⌘+F inside the body to search
           </span>
         )}
@@ -414,7 +423,7 @@ function BodyView({ result }: { result: ProxyResponse }) {
 function RedirectChain({ result }: { result: ProxyResponse }) {
   return (
     <div className="px-3 py-2 text-xs" aria-label="Redirects">
-      <p className="mb-1 font-medium text-zinc-500">Redirects followed</p>
+      <p className="mb-1 font-medium text-muted">Redirects followed</p>
       <ol className="flex flex-col gap-1 font-mono">
         {result.redirects?.map((r, i) => (
           <li key={i} className="break-all">
@@ -439,7 +448,7 @@ function RedirectChain({ result }: { result: ProxyResponse }) {
 function CookiesView({ result }: { result: ProxyResponse }) {
   if (result.cookies.length === 0) {
     return (
-      <p className="p-4 text-sm text-zinc-500">
+      <p className="p-4 text-sm text-muted">
         No cookies were set by this response.
       </p>
     );
@@ -447,7 +456,7 @@ function CookiesView({ result }: { result: ProxyResponse }) {
   return (
     <div className="h-full overflow-auto">
       <table className="w-full text-xs">
-        <thead className="text-left text-zinc-500">
+        <thead className="text-left text-muted">
           <tr>
             {[
               "Name",
@@ -467,10 +476,7 @@ function CookiesView({ result }: { result: ProxyResponse }) {
         </thead>
         <tbody>
           {result.cookies.map((c, i) => (
-            <tr
-              key={i}
-              className="border-t border-zinc-100 font-mono dark:border-zinc-900"
-            >
+            <tr key={i} className="border-t border-line-faint font-mono">
               <td className="px-3 py-1.5">{c.name}</td>
               <td className="px-3 py-1.5 break-all">{c.value}</td>
               <td className="px-3 py-1.5">{c.domain ?? ""}</td>

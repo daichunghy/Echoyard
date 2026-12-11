@@ -46,10 +46,10 @@ export default function UnsavedChangesDialog() {
           cancelOpen();
         }}
         aria-label="Unsaved changes"
-        className="m-auto w-[min(26rem,92vw)] rounded-lg border border-zinc-200 bg-white p-4 text-zinc-900 shadow-2xl backdrop:bg-black/50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+        className="m-auto w-[min(26rem,92vw)] rounded-lg border border-line bg-raised p-4 text-fg shadow-2xl backdrop:bg-black/50"
       >
         <h2 className="font-semibold">Save changes to “{draft.name}”?</h2>
-        <p className="mt-1 text-sm text-zinc-500">
+        <p className="mt-1 text-sm text-muted">
           {linked
             ? "This request has changes that aren't saved."
             : "This request isn't saved to a collection."}{" "}
@@ -58,20 +58,20 @@ export default function UnsavedChangesDialog() {
         <div className="mt-4 flex justify-end gap-2 text-sm">
           <button
             onClick={cancelOpen}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 dark:border-zinc-700"
+            className="rounded-md border border-line-strong px-3 py-1.5"
           >
             Cancel
           </button>
           <button
             onClick={continueOpen}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-rose-600 dark:border-zinc-700 dark:text-rose-400"
+            className="rounded-md border border-line-strong px-3 py-1.5 text-rose-600 dark:text-rose-400"
           >
             Don&apos;t save
           </button>
           <button
             autoFocus
             onClick={save}
-            className="rounded-md bg-orange-500 px-3 py-1.5 font-medium text-white hover:bg-orange-600"
+            className="rounded-md bg-brand-500 px-3 py-1.5 font-medium text-white hover:bg-brand-600"
           >
             {linked ? "Save" : "Save…"}
           </button>

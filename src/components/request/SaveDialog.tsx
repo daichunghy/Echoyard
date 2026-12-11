@@ -37,7 +37,7 @@ export default function SaveDialog({
   }, [open]);
 
   const input =
-    "w-full rounded-md border border-zinc-300 bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-orange-500 dark:border-zinc-700";
+    "w-full rounded-md border border-line-strong bg-transparent px-2.5 py-1.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20";
 
   return (
     <dialog
@@ -45,7 +45,7 @@ export default function SaveDialog({
       onClose={onClose}
       onClick={(e) => e.target === dialogRef.current && onClose()}
       aria-label="Save request"
-      className="m-auto w-[min(28rem,92vw)] rounded-lg border border-zinc-200 bg-white p-0 text-zinc-900 shadow-2xl backdrop:bg-black/50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+      className="m-auto w-[min(28rem,92vw)] rounded-xl border border-line bg-raised p-0 text-fg shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-[2px]"
     >
       <form
         method="dialog"
@@ -68,14 +68,14 @@ export default function SaveDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="rounded p-1 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="rounded p-1 hover:bg-hover"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-zinc-500">Request name</span>
+          <span className="text-muted">Request name</span>
           <input
             autoFocus
             value={name}
@@ -85,7 +85,7 @@ export default function SaveDialog({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-zinc-500">Save to</span>
+          <span className="text-muted">Save to</span>
           <select
             value={folderId}
             onChange={(e) => setFolderId(e.target.value)}
@@ -102,7 +102,7 @@ export default function SaveDialog({
 
         {folderId === NEW && (
           <label className="flex flex-col gap-1 text-sm">
-            <span className="text-zinc-500">Collection name</span>
+            <span className="text-muted">Collection name</span>
             <input
               value={newCollection}
               onChange={(e) => setNewCollection(e.target.value)}
@@ -115,14 +115,14 @@ export default function SaveDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm dark:border-zinc-700"
+            className="rounded-md border border-line-strong px-3 py-1.5 text-sm"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={!name.trim()}
-            className="rounded-md bg-orange-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-600 disabled:opacity-60"
+            className="rounded-md bg-brand-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-60"
           >
             Save
           </button>
