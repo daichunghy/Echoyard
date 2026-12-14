@@ -123,6 +123,21 @@ describe("checkApiRequest for the network settings (#59)", () => {
   });
 });
 
+describe("checkApiRequest for the workspace (#51)", () => {
+  const workspace = { pathname: "/api/workspace", method: "PUT" };
+
+  it("only answers Echoyard's own pages, and takes JSON", () => {
+    expect(check(workspace)).toBeNull();
+    for (const pathname of ["/api/workspace", "/api/workspace/version"])
+      expect(
+        check({ pathname, method: "GET", origin: "https://evil.test" })?.status,
+      ).toBe(403);
+    expect(check({ ...workspace, contentType: "text/plain" })?.status).toBe(
+      415,
+    );
+  });
+});
+
 describe("checkApiRequest for WebSockets (#57)", () => {
   it("keeps the relay for Echoyard's own pages", () => {
     for (const pathname of ["/api/ws", "/api/ws/abc"]) {
