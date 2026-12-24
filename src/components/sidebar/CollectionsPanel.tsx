@@ -47,6 +47,7 @@ import {
   useAppStore,
 } from "@/store/useAppStore";
 import ImportDialog from "@/components/import/ImportDialog";
+import InlineDeleteConfirm from "@/components/ui/InlineDeleteConfirm";
 import Menu, { type MenuItem } from "@/components/ui/Menu";
 
 const DRAG_TYPE = "application/x-echoyard-node";
@@ -189,6 +190,9 @@ function TreeNode({
   const collections = useAppStore((s) => s.collections);
   const [drop, setDrop] = useState<DropTarget>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmExampleDelete, setConfirmExampleDelete] = useState<
+    string | null
+  >(null);
 
   const isFolder = node.type === "folder";
   const name = isFolder ? node.name : node.request.name;
@@ -539,16 +543,25 @@ function TreeNode({
                 </span>
                 <span className="truncate">{example.name}</span>
               </button>
-              <button
-                onClick={() =>
-                  useAppStore.getState().deleteExample(node.id, example.id)
-                }
-                aria-label={`Delete example ${example.name}`}
-                title="Delete example"
-                className="shrink-0 rounded p-0.5 text-subtle opacity-0 group-hover/example:opacity-100 hover:text-rose-500 focus:opacity-100"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              {confirmExampleDelete === example.id ? (
+                <InlineDeleteConfirm
+                  label={`example ${example.name}`}
+                  onConfirm={() => {
+                    setConfirmExampleDelete(null);
+                    useAppStore.getState().deleteExample(node.id, example.id);
+                  }}
+                  onCancel={() => setConfirmExampleDelete(null)}
+                />
+              ) : (
+                <button
+                  onClick={() => setConfirmExampleDelete(example.id)}
+                  aria-label={`Delete example ${example.name}`}
+                  title="Delete example"
+                  className="shrink-0 rounded p-0.5 text-subtle opacity-0 group-hover/example:opacity-100 hover:text-rose-500 focus:opacity-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
             </li>
           ))}
         </ul>

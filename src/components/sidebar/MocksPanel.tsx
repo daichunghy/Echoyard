@@ -19,6 +19,7 @@ import type { HttpMethod, MockServer } from "@/lib/types";
 import { cn, METHOD_COLORS } from "@/lib/utils";
 import { useAppStore } from "@/store/useAppStore";
 import Menu from "@/components/ui/Menu";
+import InlineDeleteConfirm from "@/components/ui/InlineDeleteConfirm";
 import MockRouteDialog, {
   type MockRouteTarget,
 } from "@/components/mocks/MockRouteDialog";
@@ -140,6 +141,9 @@ function ServerItem({
   const deleteMockRoute = useAppStore((s) => s.deleteMockRoute);
   const duplicateMockRoute = useAppStore((s) => s.duplicateMockRoute);
   const [copied, setCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<
+    { kind: "server" } | { kind: "route"; id: string } | null
+  >(null);
 
   const url = mockServerUrl(window.location.origin, server.slug);
   const copyUrl = async () => {
@@ -168,7 +172,10 @@ function ServerItem({
     <li>
       <div className="group flex items-center gap-1 px-2 py-1 hover:bg-hover">
         <button
-          onClick={onToggle}
+          onClick={() => {
+            setConfirmDelete(null);
+            onToggle();
+          }}
           aria-label={
             open ? `Collapse ${server.name}` : `Expand ${server.name}`
           }
@@ -205,40 +212,45 @@ function ServerItem({
         >
           <Plus className="h-4 w-4" />
         </button>
-        <Menu
-          label={`Actions for ${server.name}`}
-          className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-          items={[
-            {
-              label: "Add route",
-              icon: <Plus className="h-3.5 w-3.5" />,
-              onSelect: onAddRoute,
-            },
-            {
-              label: "Rename",
-              icon: <Pencil className="h-3.5 w-3.5" />,
-              onSelect: () => setEditing({ id: server.id, field: "name" }),
-            },
-            {
-              label: "Change URL name",
-              icon: <Link className="h-3.5 w-3.5" />,
-              onSelect: () => setEditing({ id: server.id, field: "slug" }),
-            },
-            {
-              label: "Delete",
-              icon: <Trash2 className="h-3.5 w-3.5" />,
-              danger: true,
-              onSelect: () => {
-                if (
-                  confirm(
-                    `Delete the mock server "${server.name}" and its ${server.routes.length} route(s)?`,
-                  )
-                )
-                  deleteMockServer(server.id);
+        {confirmDelete?.kind === "server" ? (
+          <InlineDeleteConfirm
+            label={`mock server ${server.name}`}
+            detail={`+${server.routes.length} route${server.routes.length === 1 ? "" : "s"}`}
+            onConfirm={() => {
+              setConfirmDelete(null);
+              deleteMockServer(server.id);
+            }}
+            onCancel={() => setConfirmDelete(null)}
+          />
+        ) : (
+          <Menu
+            label={`Actions for ${server.name}`}
+            className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+            items={[
+              {
+                label: "Add route",
+                icon: <Plus className="h-3.5 w-3.5" />,
+                onSelect: onAddRoute,
               },
-            },
-          ]}
-        />
+              {
+                label: "Rename",
+                icon: <Pencil className="h-3.5 w-3.5" />,
+                onSelect: () => setEditing({ id: server.id, field: "name" }),
+              },
+              {
+                label: "Change URL name",
+                icon: <Link className="h-3.5 w-3.5" />,
+                onSelect: () => setEditing({ id: server.id, field: "slug" }),
+              },
+              {
+                label: "Delete",
+                icon: <Trash2 className="h-3.5 w-3.5" />,
+                danger: true,
+                onSelect: () => setConfirmDelete({ kind: "server" }),
+              },
+            ]}
+          />
+        )}
       </div>
 
       {open && (
@@ -316,28 +328,41 @@ function ServerItem({
                       </span>
                       <span className="text-muted">{r.status}</span>
                     </button>
-                    <Menu
-                      label={`Actions for ${label}`}
-                      className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
-                      items={[
-                        {
-                          label: "Edit",
-                          icon: <Pencil className="h-3.5 w-3.5" />,
-                          onSelect: () => onOpenRoute(r.id),
-                        },
-                        {
-                          label: "Duplicate",
-                          icon: <Copy className="h-3.5 w-3.5" />,
-                          onSelect: () => duplicateMockRoute(server.id, r.id),
-                        },
-                        {
-                          label: "Delete",
-                          icon: <Trash2 className="h-3.5 w-3.5" />,
-                          danger: true,
-                          onSelect: () => deleteMockRoute(server.id, r.id),
-                        },
-                      ]}
-                    />
+                    {confirmDelete?.kind === "route" &&
+                    confirmDelete.id === r.id ? (
+                      <InlineDeleteConfirm
+                        label={`mock route ${label}`}
+                        onConfirm={() => {
+                          setConfirmDelete(null);
+                          deleteMockRoute(server.id, r.id);
+                        }}
+                        onCancel={() => setConfirmDelete(null)}
+                      />
+                    ) : (
+                      <Menu
+                        label={`Actions for ${label}`}
+                        className="opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+                        items={[
+                          {
+                            label: "Edit",
+                            icon: <Pencil className="h-3.5 w-3.5" />,
+                            onSelect: () => onOpenRoute(r.id),
+                          },
+                          {
+                            label: "Duplicate",
+                            icon: <Copy className="h-3.5 w-3.5" />,
+                            onSelect: () => duplicateMockRoute(server.id, r.id),
+                          },
+                          {
+                            label: "Delete",
+                            icon: <Trash2 className="h-3.5 w-3.5" />,
+                            danger: true,
+                            onSelect: () =>
+                              setConfirmDelete({ kind: "route", id: r.id }),
+                          },
+                        ]}
+                      />
+                    )}
                   </li>
                 );
               })}
