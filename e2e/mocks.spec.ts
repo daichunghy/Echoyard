@@ -116,9 +116,91 @@ test("a real response can be turned into a mock route", async ({ page }) => {
     '"/orders/7"',
   );
 
-  // Clean up through the UI.
-  page.once("dialog", (d) => void d.accept());
+  // Clean up through the UI, using inline confirmation.
   await page.getByRole("button", { name: `Actions for ${name}` }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await expect(page.getByText(name)).toHaveCount(0);
+  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: `Confirm delete mock server ${name}` })
+    .click();
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+});
+
+test("asks inline before deleting a mock route or server (#135)", async ({
+  page,
+  request,
+}) => {
+  const id = randomUUID();
+  const name = `Delete test ${id.slice(0, 8)}`;
+  const slug = `delete-${id.slice(0, 8)}`;
+  const saved = await request.put(`/api/mocks/${id}`, {
+    data: {
+      id,
+      name,
+      slug,
+      routes: ["/remove", "/keep"].map((path) => ({
+        name: "",
+        method: "GET",
+        path,
+        status: 200,
+        body: "{}",
+        bodyLanguage: "json",
+        headers: [],
+        delayMs: 0,
+      })),
+    },
+  });
+  expect(saved.ok()).toBe(true);
+
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Mocks" }).click();
+  const routes = page.getByRole("list", { name: `Routes of ${name}` });
+  const remove = routes.getByRole("checkbox", { name: "Enable GET /remove" });
+  const keep = routes.getByRole("checkbox", { name: "Enable GET /keep" });
+  const askRoute = async () => {
+    await routes
+      .getByRole("button", { name: "Actions for GET /remove" })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  };
+
+  await askRoute();
+  await expect(remove).toBeVisible();
+  const cancelRoute = routes.getByRole("button", {
+    name: "Cancel delete mock route GET /remove",
+  });
+  await expect(cancelRoute).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeVisible();
+  await askRoute();
+  await cancelRoute.click();
+  await expect(remove).toBeVisible();
+  await askRoute();
+  await routes
+    .getByRole("button", { name: "Confirm delete mock route GET /remove" })
+    .click();
+  await expect(remove).toHaveCount(0);
+  await expect(keep).toBeVisible();
+
+  const askServer = async () => {
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  };
+  await askServer();
+  await expect(routes).toBeVisible();
+  await expect(
+    page.getByRole("group", {
+      name: `Confirm deletion of mock server ${name}`,
+    }),
+  ).toContainText("and its 1 route");
+  await page
+    .getByRole("button", { name: `Cancel delete mock server ${name}` })
+    .click();
+  await expect(keep).toBeVisible();
+  await askServer();
+  await page
+    .getByRole("button", { name: `Confirm delete mock server ${name}` })
+    .click();
+  await expect(routes).toHaveCount(0);
+  await expect(page.getByText(name, { exact: true })).toHaveCount(0);
 });

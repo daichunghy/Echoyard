@@ -168,6 +168,22 @@ test("saves a response as an example and mocks it (#88)", async ({ page }) => {
     "true",
   );
   await expect(page.getByLabel("Enable GET /pets")).toBeChecked();
+
+  // Deleting an example requires a separate confirmation (#135).
+  await page.getByRole("tab", { name: "Collections" }).click();
+  const example = page.getByRole("button", { name: /200 One pet/ });
+  const ask = page.getByRole("button", { name: "Delete example One pet" });
+  await ask.click();
+  await expect(example).toBeVisible();
+  await page
+    .getByRole("button", { name: "Cancel delete example One pet" })
+    .click();
+  await expect(example).toBeVisible();
+  await ask.click();
+  await page
+    .getByRole("button", { name: "Confirm delete example One pet" })
+    .click();
+  await expect(example).toHaveCount(0);
 });
 
 test("shows an event stream as it arrives, and cancels it (#92)", async ({

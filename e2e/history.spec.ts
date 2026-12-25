@@ -110,6 +110,21 @@ test("clearing history removes the saved responses", async ({ page }) => {
 
   await page.getByRole("tab", { name: "History" }).click();
   await page.getByRole("button", { name: "Clear", exact: true }).click();
-  await page.getByRole("button", { name: "Clear all" }).click();
+  const cancel = page.getByRole("button", {
+    name: "Cancel clear all history",
+    exact: true,
+  });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(cancel).toHaveCount(0);
+  await expect.poll(count).toBe(2);
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await cancel.click();
+  await expect(cancel).toHaveCount(0);
+  await expect.poll(count).toBe(2);
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Confirm clear all history", exact: true })
+    .click();
   await expect.poll(count).toBe(0);
 });
