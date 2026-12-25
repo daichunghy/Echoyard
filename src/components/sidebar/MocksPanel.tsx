@@ -215,7 +215,7 @@ function ServerItem({
         {confirmDelete?.kind === "server" ? (
           <InlineDeleteConfirm
             label={`mock server ${server.name}`}
-            detail={`+${server.routes.length} route${server.routes.length === 1 ? "" : "s"}`}
+            detail={`and its ${server.routes.length} route${server.routes.length === 1 ? "" : "s"}`}
             onConfirm={() => {
               setConfirmDelete(null);
               deleteMockServer(server.id);

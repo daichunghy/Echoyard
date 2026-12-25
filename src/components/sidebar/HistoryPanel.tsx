@@ -2,6 +2,7 @@
 
 import EmptyState from "@/components/ui/EmptyState";
 import FilterInput from "@/components/ui/FilterInput";
+import InlineDeleteConfirm from "@/components/ui/InlineDeleteConfirm";
 import { useState } from "react";
 import { Download, GitCompareArrows, History, Trash2 } from "lucide-react";
 import type { HistoryEntry } from "@/lib/types";
@@ -100,23 +101,15 @@ export default function HistoryPanel() {
           Export as HAR
         </button>
         {confirmClear ? (
-          <span className="flex items-center gap-1">
-            <button
-              onClick={() => {
-                clearHistory();
-                setConfirmClear(false);
-              }}
-              className="rounded bg-rose-600 px-1.5 py-0.5 text-white"
-            >
-              Clear all
-            </button>
-            <button
-              onClick={() => setConfirmClear(false)}
-              className="px-1 text-muted"
-            >
-              Cancel
-            </button>
-          </span>
+          <InlineDeleteConfirm
+            label="history"
+            confirmLabel="Clear all"
+            onConfirm={() => {
+              clearHistory();
+              setConfirmClear(false);
+            }}
+            onCancel={() => setConfirmClear(false)}
+          />
         ) : (
           <button
             onClick={() => setConfirmClear(true)}

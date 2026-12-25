@@ -192,7 +192,7 @@ test("asks inline before deleting a mock route or server (#135)", async ({
     page.getByRole("group", {
       name: `Confirm deletion of mock server ${name}`,
     }),
-  ).toContainText("+1 route");
+  ).toContainText("and its 1 route");
   await page
     .getByRole("button", { name: `Cancel delete mock server ${name}` })
     .click();

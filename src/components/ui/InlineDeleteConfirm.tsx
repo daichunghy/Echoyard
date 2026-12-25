@@ -4,15 +4,18 @@ import { useEffect, useRef } from "react";
 export default function InlineDeleteConfirm({
   label,
   detail,
+  confirmLabel = "Delete",
   onConfirm,
   onCancel,
 }: {
   label: string;
   detail?: string;
+  confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
+  const action = confirmLabel.toLowerCase();
   useEffect(() => {
     // Move focus from a menu that just closed to the non-destructive choice.
     cancel.current?.focus();
@@ -21,7 +24,7 @@ export default function InlineDeleteConfirm({
   return (
     <span
       role="group"
-      aria-label={`Confirm deletion of ${label}`}
+      aria-label={`Confirm ${confirmLabel === "Delete" ? "deletion of" : action} ${label}`}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -34,16 +37,16 @@ export default function InlineDeleteConfirm({
       {detail && <span className="text-[10px] text-muted">{detail}</span>}
       <button
         type="button"
-        aria-label={`Confirm delete ${label}`}
+        aria-label={`Confirm ${action} ${label}`}
         onClick={onConfirm}
         className="rounded bg-rose-600 px-1.5 py-0.5 text-white"
       >
-        Delete
+        {confirmLabel}
       </button>
       <button
         ref={cancel}
         type="button"
-        aria-label={`Cancel delete ${label}`}
+        aria-label={`Cancel ${action} ${label}`}
         onClick={onCancel}
         className="px-1 text-muted"
       >

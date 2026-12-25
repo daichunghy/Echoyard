@@ -87,7 +87,7 @@ test("save, reopen, update and organise requests in collections", async ({
     .click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await item(page, "All users copy")
-    .getByRole("button", { name: "Delete" })
+    .getByRole("button", { name: "Confirm delete All users copy" })
     .click();
   await expect(item(page, "All users copy")).toHaveCount(0);
 

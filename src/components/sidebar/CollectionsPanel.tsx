@@ -482,23 +482,11 @@ function TreeNode({
         )}
 
         {confirmDelete ? (
-          <span
-            className="flex shrink-0 items-center gap-1 text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              onClick={() => deleteItem(node.id)}
-              className="rounded bg-rose-600 px-1.5 py-0.5 text-white"
-            >
-              Delete
-            </button>
-            <button
-              onClick={() => setConfirmDelete(false)}
-              className="px-1 text-muted"
-            >
-              Cancel
-            </button>
-          </span>
+          <InlineDeleteConfirm
+            label={name}
+            onConfirm={() => deleteItem(node.id)}
+            onCancel={() => setConfirmDelete(false)}
+          />
         ) : (
           <>
             {isFolder && (
