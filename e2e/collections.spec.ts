@@ -142,6 +142,60 @@ test("adds a new request inside a collection and a folder", async ({
   await expect(page.getByLabel("Request URL")).toHaveValue(`${ECHO}/products`);
 });
 
+test("confirms collection, folder and request deletion on the selected row", async ({
+  page,
+}) => {
+  for (const name of ["Keep root", "Delete root"]) {
+    await page.getByRole("button", { name: "New collection" }).click();
+    await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+    await page.keyboard.press("Enter");
+  }
+  await item(page, "Delete root").hover();
+  await page.getByRole("button", { name: "Actions for Delete root" }).click();
+  await page.getByRole("menuitem", { name: "Add folder" }).click();
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Folder");
+  await page.keyboard.press("Enter");
+  await item(page, "Folder").hover();
+  await page.getByRole("button", { name: "Actions for Folder" }).click();
+  await page.getByRole("menuitem", { name: "Add request" }).click();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Request");
+  await page.keyboard.press("Enter");
+
+  const ask = async (name: string) => {
+    await item(page, name).hover();
+    await page.getByRole("button", { name: `Actions for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  };
+  for (const name of ["Request", "Folder", "Delete root"]) {
+    const cancel = page.getByRole("button", {
+      name: `Cancel delete ${name}`,
+      exact: true,
+    });
+    await ask(name);
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(cancel).toHaveCount(0);
+    await expect(item(page, name)).toBeVisible();
+    await ask(name);
+    await cancel.click();
+    await expect(item(page, name)).toBeVisible();
+    await ask(name);
+    await page
+      .getByRole("button", {
+        name: `Confirm delete ${name}`,
+        exact: true,
+      })
+      .click();
+    await expect(item(page, name)).toHaveCount(0);
+    await expect(item(page, "Keep root")).toBeVisible();
+  }
+  await page.reload();
+  await expect(item(page, "Keep root")).toBeVisible();
+  await expect(item(page, "Delete root")).toHaveCount(0);
+});
+
 test("opens requests in tabs and asks before closing unsaved edits", async ({
   page,
 }) => {
@@ -228,7 +282,9 @@ test("history records sent requests and reopens them", async ({ page }) => {
   await expect(page.getByLabel("HTTP method")).toHaveValue("GET");
 
   await page.getByRole("button", { name: "Clear", exact: true }).click();
-  await page.getByRole("button", { name: "Clear all" }).click();
+  await page
+    .getByRole("button", { name: "Confirm clear all history", exact: true })
+    .click();
   await expect(page.getByText("No history yet")).toBeVisible();
 });
 
