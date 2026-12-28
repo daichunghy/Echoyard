@@ -20,15 +20,33 @@ describe("SseParser", () => {
     expect([...text].flatMap((c) => parser.push(c))).toEqual(want);
   });
 
-  it("drops events with an empty data buffer and strips a leading BOM", () => {
-    expect(parseSse("data:\n\n")).toEqual([]);
-    expect(parseSse("data: \n\n")).toEqual([]);
+  it("dispatches intentional empty data fields", () => {
+    for (const text of ["data:\n\n", "data: \n\n", "data\n\n"]) {
+      expect(parseSse(text)).toEqual([{ event: "message", id: "", data: "" }]);
+    }
     expect(parseSse("data:\ndata:\n\n")).toEqual([
       { event: "message", id: "", data: "\n" },
     ]);
     expect(parseSse("event: ping\ndata:\n\ndata: real\n\n")).toEqual([
+      { event: "ping", id: "", data: "" },
       { event: "message", id: "", data: "real" },
     ]);
+    const parser = new SseParser();
+    expect(
+      [..."event: ping\r\nid: 3\r\ndata:\r\n\r\n"].flatMap((c) =>
+        parser.push(c),
+      ),
+    ).toEqual([{ event: "ping", id: "3", data: "" }]);
+  });
+
+  it("does not dispatch blocks without a data field", () => {
+    expect(parseSse(": comment\n\nevent: ignored\n\nid: 7\n\n")).toEqual([]);
+    expect(
+      parseSse(": comment\n\nevent: ignored\n\nid: 7\n\ndata: next\n\n"),
+    ).toEqual([{ event: "message", id: "7", data: "next" }]);
+  });
+
+  it("strips only the leading BOM, even when it is its own chunk", () => {
     expect(parseSse("\uFEFFdata: hello\n\n")).toEqual([
       { event: "message", id: "", data: "hello" },
     ]);
@@ -37,6 +55,9 @@ describe("SseParser", () => {
     expect(parser.push("\uFEFF")).toEqual([]);
     expect(parser.push("data: split\n\n")).toEqual([
       { event: "message", id: "", data: "split" },
+    ]);
+    expect(parser.push("data: \uFEFFnot-leading\n\n")).toEqual([
+      { event: "message", id: "", data: "\uFEFFnot-leading" },
     ]);
   });
 });
@@ -48,6 +69,10 @@ describe("event streams", () => {
     server = http.createServer((req, res) => {
       // Headers late, so a short timeout shows what it covers.
       res.writeHead(200, { "Content-Type": "text/event-stream" });
+      if (req.url === "/empty") {
+        res.end(": comment\n\nid: 7\n\nevent: ping\ndata:\n\ndata: next\n\n");
+        return;
+      }
       res.write("data: one\n\n");
       setTimeout(() => {
         res.write("data: two\n\n");
@@ -102,6 +127,20 @@ describe("event streams", () => {
     expect(seen).toContain(1);
     // Parsed as they came, so the event log needn't parse the body (#109).
     expect(result.stream!.events!.map((e) => e.data)).toEqual(["one", "two"]);
+  });
+
+  it("keeps empty events and their timestamps in collected and live responses", async () => {
+    const expected = [
+      { event: "ping", id: "7", data: "" },
+      { event: "message", id: "7", data: "next" },
+    ];
+    const collected = ok((await execute(request("/empty"))).result);
+    expect(parseSse(collected.body)).toEqual(expected);
+    expect(collected.stream!.times).toHaveLength(2);
+    const { live } = await execute(request("/empty", { live: true }));
+    const result = ok(await readLiveResponse(new Response(live), () => {}));
+    expect(result.stream!.events).toEqual(expected);
+    expect(result.stream!.times).toHaveLength(2);
   });
 
   it("keeps the events when a live one is cancelled", async () => {

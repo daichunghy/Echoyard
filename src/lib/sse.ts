@@ -32,12 +32,11 @@ export class SseParser {
     const out: SseEvent[] = [];
     for (const line of lines) {
       if (line === "") {
-        const joined = this.data.join("\n");
-        if (this.data.length && joined !== "")
+        if (this.data.length)
           out.push({
             event: this.event || "message",
             id: this.id,
-            data: joined,
+            data: this.data.join("\n"),
           });
         this.event = "";
         this.data = [];
