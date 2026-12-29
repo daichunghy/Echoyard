@@ -65,9 +65,9 @@ describe("prepareImport", () => {
     const yaml = prepareImport(fixture("petstore-3.0.yaml"), "petstore.yaml");
     expect(yaml.format).toBe("openapi");
     expect(describeImport(yaml)).toBe(
-      'OpenAPI 3.0.3 "Swagger Petstore": found 7 requests in 3 folders, 1 environment.',
+      'OpenAPI 3.0.3 "Swagger Petstore": found 7 requests in 3 folders, 2 environments.',
     );
-    expect(yaml.warnings).toHaveLength(4);
+    expect(yaml.warnings).toHaveLength(3);
     expect(describeImport(prepareImport(fixture("swagger-2.0.json")))).toBe(
       'Swagger 2.0 "Legacy Users": found 4 requests in 2 folders, 1 environment.',
     );
