@@ -258,3 +258,34 @@ test("keeps cookies in a jar and sends them with later requests", async ({
     .click();
   await expect(dialog.getByText("No cookies yet")).toBeVisible();
 });
+
+test("keeps bulk edit in sync across URL edits, tabs, and colon keys (#146)", async ({
+  page,
+}) => {
+  const url = page.getByLabel("Request URL");
+  await url.fill("http://a.test/one?alpha=1");
+  await page.getByRole("button", { name: "Bulk edit" }).click();
+  const editor = page.getByLabel("Query parameters bulk editor");
+  await expect(editor).toHaveValue("alpha: 1");
+
+  // Editing the URL bar while bulk edit is open refreshes the editor text.
+  await url.fill("http://b.test/two?beta=2");
+  await expect(editor).toHaveValue("beta: 2");
+  await editor.fill("beta: 2x");
+  await expect(url).toHaveValue("http://b.test/two?beta=2x");
+
+  // Opening a new tab does not carry over the previous tab's bulk editor.
+  await page.getByRole("button", { name: "New request" }).click();
+  await expect(page.getByRole("button", { name: "Bulk edit" })).toBeVisible();
+  await url.fill("http://c.test/three?gamma=3");
+  await page.getByRole("button", { name: "Bulk edit" }).click();
+  await expect(editor).toHaveValue("gamma: 3");
+  await page.getByRole("button", { name: "Key-value edit" }).click();
+
+  // Opening and closing bulk edit without typing preserves keys containing ':'.
+  await url.fill("http://a.test/?filter:name=x");
+  await page.getByRole("button", { name: "Bulk edit" }).click();
+  await expect(editor).toHaveValue("filter:name: x");
+  await page.getByRole("button", { name: "Key-value edit" }).click();
+  await expect(url).toHaveValue("http://a.test/?filter:name=x");
+});

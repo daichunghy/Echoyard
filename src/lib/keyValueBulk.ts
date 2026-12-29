@@ -42,6 +42,24 @@ export function parseBulkKeyValues(
     return list && list.length > 0 ? list.shift() : undefined;
   };
 
+  const colonKeys = [...new Set(previous.map((r) => r.key))]
+    .filter((k) => k.includes(":"))
+    .sort((a, b) => b.length - a.length);
+
+  const splitLine = (content: string): { key: string; value: string } => {
+    for (const k of colonKeys) {
+      if (content === k) return { key: k, value: "" };
+      if (content.startsWith(`${k}:`)) {
+        return { key: k, value: content.slice(k.length + 1).trim() };
+      }
+    }
+    const colon = content.indexOf(":");
+    return {
+      key: (colon === -1 ? content : content.slice(0, colon)).trim(),
+      value: colon === -1 ? "" : content.slice(colon + 1).trim(),
+    };
+  };
+
   const result: KeyValue[] = [];
   for (const rawLine of text.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
@@ -55,9 +73,7 @@ export function parseBulkKeyValues(
       if (!content) continue;
     }
 
-    const colon = content.indexOf(":");
-    const key = (colon === -1 ? content : content.slice(0, colon)).trim();
-    const value = colon === -1 ? "" : content.slice(colon + 1).trim();
+    const { key, value } = splitLine(content);
     if (!key && !value) continue;
 
     if (filesEnabled && value === "@file") {

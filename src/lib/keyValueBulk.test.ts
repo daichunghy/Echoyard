@@ -116,4 +116,17 @@ describe("parseBulkKeyValues", () => {
     ]);
     expect(parsed[0].type).toBeUndefined();
   });
+
+  it("preserves existing keys that contain colons when editing bulk text", () => {
+    const previous: KeyValue[] = [
+      { id: "c1", key: "filter:name", value: "x", enabled: true },
+      { id: "c2", key: "a:b:c", value: "1", enabled: true },
+    ];
+    const edited = "filter:name: updated\n// a:b:c: 1\nextra: 2";
+    expect(parseBulkKeyValues(edited, previous)).toMatchObject([
+      { id: "c1", key: "filter:name", value: "updated", enabled: true },
+      { id: "c2", key: "a:b:c", value: "1", enabled: false },
+      { key: "extra", value: "2", enabled: true },
+    ]);
+  });
 });

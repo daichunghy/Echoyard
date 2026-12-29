@@ -28,7 +28,7 @@ Open several requests at once. Each tab keeps its own draft, unsaved changes and
 
 ### Params
 
-Params stay in sync with the URL both ways. Rows can be toggled, edited, deleted and dragged to reorder.
+Params stay in sync with the URL both ways. Rows can be toggled, edited, deleted and dragged to reorder. Use **Bulk edit** on Params, Headers, `form-data` and `x-www-form-urlencoded` tables to edit entries as plain `key: value` lines (prefix disabled lines with `//`; file rows round-trip as `key: @file`).
 
 ### Headers
 

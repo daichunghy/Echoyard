@@ -65,23 +65,49 @@ export default function KeyValueEditor({
   // Secret rows shown in clear text for now. Not saved.
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState(false);
+  const [bulkDirty, setBulkDirty] = useState(false);
   const [bulkText, setBulkText] = useState("");
-  const bulkSnapshot = useRef<KeyValue[]>([]);
+  const [bulkSnapshot, setBulkSnapshot] = useState<KeyValue[]>([]);
+  const [lastEmittedFormatted, setLastEmittedFormatted] = useState<
+    string | null
+  >(null);
+
+  const incomingFormatted = formatBulkKeyValues(rows);
+  if (
+    bulk &&
+    lastEmittedFormatted !== null &&
+    incomingFormatted !== lastEmittedFormatted
+  ) {
+    setLastEmittedFormatted(incomingFormatted);
+    setBulkSnapshot(rows);
+    setBulkText(incomingFormatted);
+    setBulkDirty(false);
+  }
 
   const toggleBulk = () => {
     if (bulk) {
-      onChange(parseBulkKeyValues(bulkText, bulkSnapshot.current, { files }));
+      if (bulkDirty) {
+        onChange(parseBulkKeyValues(bulkText, bulkSnapshot, { files }));
+      }
       setBulk(false);
+      setBulkDirty(false);
+      setLastEmittedFormatted(null);
       return;
     }
-    bulkSnapshot.current = rows;
-    setBulkText(formatBulkKeyValues(rows));
+    const formatted = formatBulkKeyValues(rows);
+    setBulkSnapshot(rows);
+    setBulkText(formatted);
+    setLastEmittedFormatted(formatted);
+    setBulkDirty(false);
     setBulk(true);
   };
 
   const handleBulkChange = (text: string) => {
     setBulkText(text);
-    onChange(parseBulkKeyValues(text, bulkSnapshot.current, { files }));
+    setBulkDirty(true);
+    const next = parseBulkKeyValues(text, bulkSnapshot, { files });
+    setLastEmittedFormatted(formatBulkKeyValues(next));
+    onChange(next);
   };
 
   const toggleReveal = (id: string) =>
