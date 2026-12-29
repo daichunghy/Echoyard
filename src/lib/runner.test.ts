@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   parseCsv,
   parseDataFile,
+  parseRetryAfterMs,
   reportFilename,
   runCollection,
   runItems,
@@ -224,6 +225,118 @@ describe("runCollection", () => {
     const none = await run(async () => ok(), { signal: before.signal });
     expect(none.results).toEqual([]);
     expect(none.stopped).toBe("cancelled");
+  });
+
+  it("retries network errors and retryable statuses, honoring Retry-After", async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    const item = runItems(folder).slice(0, 1);
+    const report = await run(
+      async () => {
+        calls++;
+        if (calls === 1) return { ok: false, error: "timeout", timeMs: 15 };
+        if (calls === 2)
+          return {
+            ...ok([], 429),
+            headers: [["Retry-After", "2"]],
+          };
+        return ok([test(true)], 200);
+      },
+      {
+        retries: 3,
+        retryDelayMs: 250,
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      },
+      item,
+    );
+    expect(calls).toBe(3);
+    expect(waits).toEqual([250, 2000]);
+    expect(report.results[0]).toMatchObject({
+      status: 200,
+      passed: true,
+      attempts: 3,
+      timeMs: 35,
+    });
+  });
+
+  it("clamps retries to 5, skips non-retryable statuses, and respects custom retryStatuses", async () => {
+    let calls = 0;
+    const item = runItems(folder).slice(0, 1);
+    const clamped = await run(
+      async () => {
+        calls++;
+        return ok([], 503);
+      },
+      { retries: 99 },
+      item,
+    );
+    expect(calls).toBe(6);
+    expect(clamped.results[0].attempts).toBe(6);
+
+    calls = 0;
+    const noRetry = await run(
+      async () => {
+        calls++;
+        return ok([test(false)], 404);
+      },
+      { retries: 3 },
+      item,
+    );
+    expect(calls).toBe(1);
+    expect(noRetry.results[0]).not.toHaveProperty("attempts");
+
+    calls = 0;
+    const custom = await run(
+      async () => {
+        calls++;
+        return calls === 1 ? ok([], 418) : ok([], 200);
+      },
+      { retries: 2, retryStatuses: [418] },
+      item,
+    );
+    expect(calls).toBe(2);
+    expect(custom.results[0].attempts).toBe(2);
+  });
+
+  it("cancels cleanly while waiting to retry", async () => {
+    const abort = new AbortController();
+    const item = runItems(folder).slice(0, 1);
+    const report = await run(
+      async () => ({ ok: false, error: "flaky", timeMs: 5 }),
+      {
+        retries: 3,
+        retryDelayMs: 500,
+        signal: abort.signal,
+        sleep: async () => abort.abort(),
+      },
+      item,
+    );
+    expect(report.results).toEqual([]);
+    expect(report.stopped).toBe("cancelled");
+  });
+});
+
+describe("parseRetryAfterMs", () => {
+  it("parses seconds, HTTP-dates, and clamps extremes", () => {
+    const now = Date.parse("2026-12-29T00:00:00Z");
+    expect(parseRetryAfterMs([["retry-after", "3"]], now)).toBe(3000);
+    expect(parseRetryAfterMs([["Retry-After", "999"]], now)).toBe(60_000);
+    expect(
+      parseRetryAfterMs(
+        [["Retry-After", "Tue, 29 Dec 2026 00:00:05 GMT"]],
+        now,
+      ),
+    ).toBe(5000);
+    expect(
+      parseRetryAfterMs(
+        [["Retry-After", "Mon, 28 Dec 2026 23:59:59 GMT"]],
+        now,
+      ),
+    ).toBe(0);
+    expect(parseRetryAfterMs([["Retry-After", "bogus"]], now)).toBeUndefined();
+    expect(parseRetryAfterMs(undefined, now)).toBeUndefined();
   });
 });
 

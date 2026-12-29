@@ -32,6 +32,8 @@ export interface RunSettings {
   data?: Record<string, string>[];
   iterations: number;
   delayMs: number;
+  retries?: number;
+  retryDelayMs?: number;
   bail: boolean;
   /** `--var` values; only a data file row wins over them. */
   variables: Record<string, string>;
@@ -207,6 +209,8 @@ export async function run(
     iterations: settings.iterations,
     data: settings.data,
     delayMs: settings.delayMs,
+    retries: settings.retries,
+    retryDelayMs: settings.retryDelayMs,
     stopOnFailure: settings.bail,
     send: (item, row) => send(item.request, row),
     onResult: settings.onResult,

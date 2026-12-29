@@ -25,6 +25,8 @@ export const HELP = `Usage: echoyard run <collection> [options]
   --data <file>         CSV or JSON rows, one iteration each
   --iterations <n>      Run the requests n times (default 1)
   --delay <ms>          Wait between requests
+  --retries <n>         Retry failed requests up to n times (0 to 5)
+  --retry-delay <ms>    Wait between retry attempts (Retry-After wins)
   --timeout <ms>        Timeout for requests that don't set their own
   --stream-limit <ms>   How long to read an event stream (default 30000)
   --bail                Stop at the first failure
@@ -54,6 +56,8 @@ const OPTIONS = {
   data: { type: "string" },
   iterations: { type: "string" },
   delay: { type: "string" },
+  retries: { type: "string" },
+  "retry-delay": { type: "string" },
   timeout: { type: "string" },
   "stream-limit": { type: "string" },
   bail: { type: "boolean" },
@@ -87,13 +91,14 @@ export function variables(list: string[] = []): Record<string, string> {
 const line = (r: RunResult): string => {
   const name = [...r.path, r.name].join(" / ");
   const status = r.status === undefined ? "" : `  ${r.status}`;
+  const tries = r.attempts && r.attempts > 1 ? ` (${r.attempts} tries)` : "";
   const notes = [
     ...(r.logs ?? []).map((l) => `log: ${l.text}`),
     ...(r.error ? [r.error] : []),
     ...r.tests.filter((t) => !t.passed).map((t) => `${t.name}: ${t.message}`),
   ];
   return [
-    `${r.passed ? "✓" : "✗"} ${r.method} ${name}${status}  ${Math.round(r.timeMs)} ms`,
+    `${r.passed ? "✓" : "✗"} ${r.method} ${name}${status}  ${Math.round(r.timeMs)} ms${tries}`,
     ...notes.map((n) => `    ${n}`),
   ].join("\n");
 };
@@ -135,9 +140,14 @@ export async function main(argv: string[], io: Output): Promise<number> {
     // A report on standard output has it to itself.
     const log = format && !output ? io.err : io.out;
 
+    const retries = count(values.retries, "retries", 0);
+    if (retries !== undefined && retries > 5)
+      throw new UsageError("--retries must be between 0 and 5.");
     const settings = {
       iterations: count(values.iterations, "iterations", 1) ?? 1,
       delayMs: count(values.delay, "delay", 0) ?? 0,
+      retries,
+      retryDelayMs: count(values["retry-delay"], "retry-delay", 0),
       timeoutMs: count(values.timeout, "timeout", 1),
       streamLimitMs: count(values["stream-limit"], "stream-limit", 1),
       variables: variables(values.var),

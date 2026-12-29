@@ -59,6 +59,8 @@ export interface RunResult {
   logs?: ScriptLog[];
   /** False when the request failed to send or an assertion failed. */
   passed: boolean;
+  /** Number of tries taken; set only when retried (> 1). */
+  attempts?: number;
   /** The full response, kept in memory to view; not in exported reports. */
   response?: ProxyResponse;
 }
@@ -92,6 +94,12 @@ export interface RunOptions {
   /** One iteration per row; its values are variables for that iteration. */
   data?: Record<string, string>[];
   delayMs?: number;
+  /** Retries after connection errors, timeouts, or retryStatuses (0 to 5). */
+  retries?: number;
+  /** Delay between retry attempts in ms when Retry-After is absent. */
+  retryDelayMs?: number;
+  /** HTTP status codes to retry (default 429, 502, 503, 504). */
+  retryStatuses?: number[];
   stopOnFailure?: boolean;
   signal?: AbortSignal;
   name: string;
@@ -110,6 +118,26 @@ export interface RunOptions {
 }
 
 export const MAX_ITERATIONS = 1000;
+export const MAX_RETRIES = 5;
+export const DEFAULT_RETRY_STATUSES = [429, 502, 503, 504];
+export const MAX_RETRY_AFTER_MS = 60_000;
+
+/** Parse an HTTP Retry-After header (seconds or HTTP-date) into clamped ms. */
+export function parseRetryAfterMs(
+  headers: [string, string][] | undefined,
+  nowMs: number,
+): number | undefined {
+  const raw = headers
+    ?.find(([k]) => k.toLowerCase() === "retry-after")?.[1]
+    .trim();
+  if (!raw) return undefined;
+  if (/^\d+$/.test(raw)) {
+    return Math.min(MAX_RETRY_AFTER_MS, Number(raw) * 1000);
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isNaN(dateMs)) return undefined;
+  return Math.max(0, Math.min(MAX_RETRY_AFTER_MS, dateMs - nowMs));
+}
 
 /** Resolves after `ms`, or early when `signal` aborts. */
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -141,6 +169,8 @@ function toResult(
   item: RunItem,
   iteration: number,
   result: ProxyResult,
+  attempts: number,
+  totalTimeMs: number,
 ): RunResult {
   const base = {
     iteration,
@@ -149,7 +179,8 @@ function toResult(
     path: item.path,
     method: item.request.method,
     url: item.request.url,
-    timeMs: result.timeMs,
+    timeMs: totalTimeMs,
+    ...(attempts > 1 ? { attempts } : {}),
     ...(result.logs ? { logs: result.logs } : {}),
   };
   if (!result.ok)
@@ -176,6 +207,14 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
   const iterations = rows
     ? rows.length
     : Math.max(1, Math.min(MAX_ITERATIONS, Math.floor(options.iterations)));
+  const maxRetries = Math.max(
+    0,
+    Math.min(MAX_RETRIES, Math.floor(options.retries ?? 0)),
+  );
+  const retryDelayMs = Math.max(0, options.retryDelayMs ?? 0);
+  const retryStatusSet = new Set(
+    options.retryStatuses ?? DEFAULT_RETRY_STATUSES,
+  );
   const total = items.length * iterations;
   const startedAt = now().toISOString();
   const results: RunResult[] = [];
@@ -194,17 +233,33 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
         stopped = "cancelled";
         break run;
       }
-      let sent: ProxyResult;
-      try {
-        sent = await options.send(item, variables, i);
-      } catch (err) {
+      let sent!: ProxyResult;
+      let attempts = 0;
+      let totalTimeMs = 0;
+      for (let attempt = 1; attempt <= 1 + maxRetries; attempt++) {
+        attempts = attempt;
+        try {
+          sent = await options.send(item, variables, i);
+        } catch (err) {
+          if (options.signal?.aborted) {
+            stopped = "cancelled";
+            break run;
+          }
+          sent = { ok: false, error: (err as Error).message, timeMs: 0 };
+        }
+        totalTimeMs += sent.timeMs;
+        const shouldRetry = !sent.ok || retryStatusSet.has(sent.status);
+        if (!shouldRetry || attempt > maxRetries) break;
+        const headerDelay = sent.ok
+          ? parseRetryAfterMs(sent.headers, now().getTime())
+          : undefined;
+        await wait(headerDelay ?? retryDelayMs, options.signal);
         if (options.signal?.aborted) {
           stopped = "cancelled";
           break run;
         }
-        sent = { ok: false, error: (err as Error).message, timeMs: 0 };
       }
-      const result = toResult(item, i, sent);
+      const result = toResult(item, i, sent, attempts, totalTimeMs);
       results.push(result);
       options.onResult?.(result, results.length, total);
       if (!result.passed && options.stopOnFailure) {
