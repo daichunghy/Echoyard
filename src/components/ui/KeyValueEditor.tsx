@@ -10,7 +10,8 @@ import {
   Trash2,
 } from "lucide-react";
 import type { KeyValue } from "@/lib/types";
-import type { VariableMap } from "@/lib/variables";
+import { segmentVariables, type VariableMap } from "@/lib/variables";
+import { formatBulkKeyValues, parseBulkKeyValues } from "@/lib/keyValueBulk";
 import VariableInput from "./VariableInput";
 import FilePicker from "./FilePicker";
 import { cn, uid } from "@/lib/utils";
@@ -32,6 +33,8 @@ interface Props {
   secrets?: boolean;
   /** Let each row be text or a file (form-data). */
   files?: boolean;
+  /** Show a toggle to edit rows as plain `key: value` lines. */
+  bulkEdit?: boolean;
 }
 
 const cell =
@@ -52,6 +55,7 @@ export default function KeyValueEditor({
   variables,
   secrets,
   files,
+  bulkEdit,
 }: Props) {
   const listId = useId();
   const dragIndex = useRef<number | null>(null);
@@ -60,6 +64,26 @@ export default function KeyValueEditor({
   const [newRowId, setNewRowId] = useState(uid);
   // Secret rows shown in clear text for now. Not saved.
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+  const bulkSnapshot = useRef<KeyValue[]>([]);
+
+  const toggleBulk = () => {
+    if (bulk) {
+      onChange(parseBulkKeyValues(bulkText, bulkSnapshot.current, { files }));
+      setBulk(false);
+      return;
+    }
+    bulkSnapshot.current = rows;
+    setBulkText(formatBulkKeyValues(rows));
+    setBulk(true);
+  };
+
+  const handleBulkChange = (text: string) => {
+    setBulkText(text);
+    onChange(parseBulkKeyValues(text, bulkSnapshot.current, { files }));
+  };
+
   const toggleReveal = (id: string) =>
     setRevealed((prev) => {
       const next = new Set(prev);
@@ -95,203 +119,328 @@ export default function KeyValueEditor({
     { id: newRowId, key: "", value: "", enabled: true },
   ];
 
+  const bulkToggle = bulkEdit ? (
+    <div className="mb-1.5 flex items-center justify-between gap-2">
+      <p className="text-xs text-subtle">
+        {bulk
+          ? "One key: value per line. Prefix disabled entries with //."
+          : ""}
+      </p>
+      <button
+        type="button"
+        onClick={toggleBulk}
+        aria-pressed={bulk}
+        className="rounded px-2 py-0.5 text-xs font-medium text-muted hover:bg-panel hover:text-fg"
+      >
+        {bulk ? "Key-value edit" : "Bulk edit"}
+      </button>
+    </div>
+  ) : null;
+
+  if (bulk) {
+    return (
+      <div>
+        {bulkToggle}
+        <BulkTextarea
+          value={bulkText}
+          onChange={handleBulkChange}
+          label={`${label} bulk editor`}
+          placeholder={
+            files
+              ? "name: value\n// disabled: value\navatar: @file"
+              : `${keyPlaceholder.toLowerCase()}: ${valuePlaceholder.toLowerCase()}\n// disabled: value`
+          }
+          variables={variables}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="overflow-hidden rounded-md border border-line">
-      <table className="w-full table-fixed text-left" aria-label={label}>
-        <thead className="bg-panel text-xs text-muted">
-          <tr>
-            <th className="w-14" aria-label="Enabled" />
-            <th className="px-2 py-1.5 font-medium">{keyPlaceholder}</th>
-            <th className="px-2 py-1.5 font-medium">{valuePlaceholder}</th>
-            <th className={secrets ? "w-24" : "w-9"} aria-label="Actions" />
-          </tr>
-        </thead>
-        <tbody>
-          {display.map((r, i) => {
-            const isNew = i === rows.length;
-            const valueListId = `${listId}-v-${i}`;
-            const suggestions = valueSuggestions?.(r.key) ?? [];
-            return (
-              <tr
-                key={r.id}
-                onDragOver={(e) => {
-                  if (dragIndex.current === null || isNew) return;
-                  e.preventDefault();
-                  setDragOver(i);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (dragIndex.current !== null && !isNew)
-                    move(dragIndex.current, i);
-                  dragIndex.current = null;
-                  setDragOver(null);
-                }}
-                className={cn(
-                  "group border-t border-line",
-                  !r.enabled && "opacity-50",
-                  dragOver === i && "bg-brand-500/10",
-                )}
-              >
-                <td className="px-1">
-                  <div className="flex items-center gap-1">
-                    <span
-                      draggable={!isNew}
-                      onDragStart={() => (dragIndex.current = i)}
-                      onDragEnd={() => {
-                        dragIndex.current = null;
-                        setDragOver(null);
-                      }}
-                      className={cn(
-                        "cursor-grab text-subtle",
-                        isNew
-                          ? "invisible"
-                          : "opacity-0 group-hover:opacity-100",
-                      )}
-                      title="Drag to reorder"
-                    >
-                      <GripVertical className="h-3.5 w-3.5" />
-                    </span>
-                    {!isNew && (
-                      <input
-                        type="checkbox"
-                        checked={r.enabled}
-                        onChange={(e) =>
-                          update(i, { enabled: e.target.checked })
-                        }
-                        aria-label={`Enable ${r.key || "row"}`}
-                        className="accent-brand-500"
-                      />
-                    )}
-                  </div>
-                </td>
-                <td className="border-l border-line">
-                  <Cell
-                    value={r.key}
-                    onChange={(key) => update(i, { key })}
-                    placeholder={
-                      isNew
-                        ? `Add ${keyPlaceholder.toLowerCase()}`
-                        : keyPlaceholder
-                    }
-                    label={`${label} key ${i + 1}`}
-                    list={keySuggestions ? `${listId}-k` : undefined}
-                    variables={variables}
-                  />
-                </td>
-                <td className="border-l border-line">
-                  <div className="flex items-center">
-                    {files && (
-                      <select
-                        value={r.type ?? "text"}
-                        onChange={(e) =>
-                          update(i, {
-                            type: e.target.value as "text" | "file",
-                          })
-                        }
-                        aria-label={`${label} type ${i + 1}`}
-                        className="shrink-0 bg-transparent pl-1.5 text-xs text-muted outline-none"
+    <div>
+      {bulkToggle}
+      <div className="overflow-hidden rounded-md border border-line">
+        <table className="w-full table-fixed text-left" aria-label={label}>
+          <thead className="bg-panel text-xs text-muted">
+            <tr>
+              <th className="w-14" aria-label="Enabled" />
+              <th className="px-2 py-1.5 font-medium">{keyPlaceholder}</th>
+              <th className="px-2 py-1.5 font-medium">{valuePlaceholder}</th>
+              <th className={secrets ? "w-24" : "w-9"} aria-label="Actions" />
+            </tr>
+          </thead>
+          <tbody>
+            {display.map((r, i) => {
+              const isNew = i === rows.length;
+              const valueListId = `${listId}-v-${i}`;
+              const suggestions = valueSuggestions?.(r.key) ?? [];
+              return (
+                <tr
+                  key={r.id}
+                  onDragOver={(e) => {
+                    if (dragIndex.current === null || isNew) return;
+                    e.preventDefault();
+                    setDragOver(i);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragIndex.current !== null && !isNew)
+                      move(dragIndex.current, i);
+                    dragIndex.current = null;
+                    setDragOver(null);
+                  }}
+                  className={cn(
+                    "group border-t border-line",
+                    !r.enabled && "opacity-50",
+                    dragOver === i && "bg-brand-500/10",
+                  )}
+                >
+                  <td className="px-1">
+                    <div className="flex items-center gap-1">
+                      <span
+                        draggable={!isNew}
+                        onDragStart={() => (dragIndex.current = i)}
+                        onDragEnd={() => {
+                          dragIndex.current = null;
+                          setDragOver(null);
+                        }}
+                        className={cn(
+                          "cursor-grab text-subtle",
+                          isNew
+                            ? "invisible"
+                            : "opacity-0 group-hover:opacity-100",
+                        )}
+                        title="Drag to reorder"
                       >
-                        <option value="text">Text</option>
-                        <option value="file">File</option>
-                      </select>
-                    )}
-                    {files && r.type === "file" ? (
-                      <FilePicker
-                        file={r.file}
-                        onChange={(file) =>
-                          update(i, {
-                            file,
-                            // Name the field after the file if it has no name yet.
-                            ...(r.key ? {} : { key: "file" }),
-                          })
-                        }
-                        label={`${label} file ${i + 1}`}
-                        className="px-2 py-1"
-                      />
-                    ) : (
-                      <Cell
-                        value={r.value}
-                        onChange={(value) => update(i, { value })}
-                        placeholder={valuePlaceholder}
-                        label={`${label} value ${i + 1}`}
-                        list={suggestions.length ? valueListId : undefined}
-                        variables={variables}
-                        masked={!!r.secret && !revealed.has(r.id)}
-                      />
-                    )}
-                  </div>
-                  {suggestions.length > 0 && (
-                    <datalist id={valueListId}>
-                      {suggestions.map((s) => (
-                        <option key={s} value={s} />
-                      ))}
-                    </datalist>
-                  )}
-                </td>
-                <td className="text-right whitespace-nowrap">
-                  {secrets && !isNew && r.secret && (
-                    <button
-                      type="button"
-                      onClick={() => toggleReveal(r.id)}
-                      aria-label={`${revealed.has(r.id) ? "Hide" : "Show"} ${r.key || "value"}`}
-                      title={revealed.has(r.id) ? "Hide value" : "Show value"}
-                      className="rounded p-1 text-subtle hover:text-fg"
-                    >
-                      {revealed.has(r.id) ? (
-                        <EyeOff className="h-3.5 w-3.5" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5" />
+                        <GripVertical className="h-3.5 w-3.5" />
+                      </span>
+                      {!isNew && (
+                        <input
+                          type="checkbox"
+                          checked={r.enabled}
+                          onChange={(e) =>
+                            update(i, { enabled: e.target.checked })
+                          }
+                          aria-label={`Enable ${r.key || "row"}`}
+                          className="accent-brand-500"
+                        />
                       )}
-                    </button>
-                  )}
-                  {secrets && !isNew && (
-                    <button
-                      type="button"
-                      onClick={() => update(i, { secret: !r.secret })}
-                      aria-label={`Mark ${r.key || "row"} as ${r.secret ? "not secret" : "secret"}`}
-                      aria-pressed={!!r.secret}
-                      title={
-                        r.secret
-                          ? "Secret: masked, and left out of exports and snippets. Click to make it plain."
-                          : "Mark as secret"
+                    </div>
+                  </td>
+                  <td className="border-l border-line">
+                    <Cell
+                      value={r.key}
+                      onChange={(key) => update(i, { key })}
+                      placeholder={
+                        isNew
+                          ? `Add ${keyPlaceholder.toLowerCase()}`
+                          : keyPlaceholder
                       }
-                      className={cn(
-                        "rounded p-1 hover:text-fg",
-                        r.secret
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-subtle opacity-0 group-hover:opacity-100 focus:opacity-100",
+                      label={`${label} key ${i + 1}`}
+                      list={keySuggestions ? `${listId}-k` : undefined}
+                      variables={variables}
+                    />
+                  </td>
+                  <td className="border-l border-line">
+                    <div className="flex items-center">
+                      {files && (
+                        <select
+                          value={r.type ?? "text"}
+                          onChange={(e) =>
+                            update(i, {
+                              type: e.target.value as "text" | "file",
+                            })
+                          }
+                          aria-label={`${label} type ${i + 1}`}
+                          className="shrink-0 bg-transparent pl-1.5 text-xs text-muted outline-none"
+                        >
+                          <option value="text">Text</option>
+                          <option value="file">File</option>
+                        </select>
                       )}
-                    >
-                      {r.secret ? (
-                        <Lock className="h-3.5 w-3.5" />
+                      {files && r.type === "file" ? (
+                        <FilePicker
+                          file={r.file}
+                          onChange={(file) =>
+                            update(i, {
+                              file,
+                              // Name the field after the file if it has no name yet.
+                              ...(r.key ? {} : { key: "file" }),
+                            })
+                          }
+                          label={`${label} file ${i + 1}`}
+                          className="px-2 py-1"
+                        />
                       ) : (
-                        <LockOpen className="h-3.5 w-3.5" />
+                        <Cell
+                          value={r.value}
+                          onChange={(value) => update(i, { value })}
+                          placeholder={valuePlaceholder}
+                          label={`${label} value ${i + 1}`}
+                          list={suggestions.length ? valueListId : undefined}
+                          variables={variables}
+                          masked={!!r.secret && !revealed.has(r.id)}
+                        />
                       )}
-                    </button>
-                  )}
-                  {!isNew && (
-                    <button
-                      type="button"
-                      onClick={() => remove(i)}
-                      aria-label={`Delete ${r.key || "row"}`}
-                      className="rounded p-1 text-subtle opacity-0 group-hover:opacity-100 hover:text-rose-500 focus:opacity-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {keySuggestions && (
-        <datalist id={`${listId}-k`}>
-          {keySuggestions.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      )}
+                    </div>
+                    {suggestions.length > 0 && (
+                      <datalist id={valueListId}>
+                        {suggestions.map((s) => (
+                          <option key={s} value={s} />
+                        ))}
+                      </datalist>
+                    )}
+                  </td>
+                  <td className="text-right whitespace-nowrap">
+                    {secrets && !isNew && r.secret && (
+                      <button
+                        type="button"
+                        onClick={() => toggleReveal(r.id)}
+                        aria-label={`${revealed.has(r.id) ? "Hide" : "Show"} ${r.key || "value"}`}
+                        title={revealed.has(r.id) ? "Hide value" : "Show value"}
+                        className="rounded p-1 text-subtle hover:text-fg"
+                      >
+                        {revealed.has(r.id) ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+                    {secrets && !isNew && (
+                      <button
+                        type="button"
+                        onClick={() => update(i, { secret: !r.secret })}
+                        aria-label={`Mark ${r.key || "row"} as ${r.secret ? "not secret" : "secret"}`}
+                        aria-pressed={!!r.secret}
+                        title={
+                          r.secret
+                            ? "Secret: masked, and left out of exports and snippets. Click to make it plain."
+                            : "Mark as secret"
+                        }
+                        className={cn(
+                          "rounded p-1 hover:text-fg",
+                          r.secret
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-subtle opacity-0 group-hover:opacity-100 focus:opacity-100",
+                        )}
+                      >
+                        {r.secret ? (
+                          <Lock className="h-3.5 w-3.5" />
+                        ) : (
+                          <LockOpen className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
+                    {!isNew && (
+                      <button
+                        type="button"
+                        onClick={() => remove(i)}
+                        aria-label={`Delete ${r.key || "row"}`}
+                        className="rounded p-1 text-subtle opacity-0 group-hover:opacity-100 hover:text-rose-500 focus:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {keySuggestions && (
+          <datalist id={`${listId}-k`}>
+            {keySuggestions.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Multi-line `key: value` editor that highlights {{variables}} in place. */
+function BulkTextarea({
+  value,
+  onChange,
+  label,
+  placeholder,
+  variables,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  placeholder: string;
+  variables?: VariableMap;
+}) {
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  const shared =
+    "min-h-40 w-full px-2.5 py-2 font-mono text-xs leading-5 break-words whitespace-pre-wrap";
+
+  if (!variables) {
+    return (
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        spellCheck={false}
+        className={cn(
+          shared,
+          "resize-y rounded-md border border-line bg-transparent text-fg outline-none placeholder:text-subtle focus:border-brand-500",
+        )}
+      />
+    );
+  }
+
+  const segments = segmentVariables(value, variables);
+
+  return (
+    <div className="relative overflow-hidden rounded-md border border-line focus-within:border-brand-500">
+      <div
+        ref={mirrorRef}
+        aria-hidden
+        className={cn(
+          shared,
+          "pointer-events-none absolute inset-0 overflow-hidden text-fg",
+        )}
+      >
+        {segments.map((s, i) =>
+          s.variable ? (
+            <span
+              key={i}
+              className={cn(
+                "rounded-sm",
+                s.variable.resolved
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                  : "bg-rose-500/15 text-rose-700 dark:text-rose-400",
+              )}
+            >
+              {s.text}
+            </span>
+          ) : (
+            <span key={i}>{s.text}</span>
+          ),
+        )}
+        {value.endsWith("\n") ? " " : ""}
+      </div>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => {
+          if (!mirrorRef.current) return;
+          mirrorRef.current.scrollTop = e.currentTarget.scrollTop;
+          mirrorRef.current.scrollLeft = e.currentTarget.scrollLeft;
+        }}
+        placeholder={placeholder}
+        aria-label={label}
+        spellCheck={false}
+        className={cn(
+          shared,
+          "relative block resize-y bg-transparent text-transparent caret-fg outline-none placeholder:text-subtle",
+        )}
+      />
     </div>
   );
 }

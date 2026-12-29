@@ -408,6 +408,7 @@ export default function RequestPane() {
       >
         {tab === "Params" && (
           <KeyValueEditor
+            bulkEdit
             variables={vars}
             label="Query parameters"
             rows={draft.params}
@@ -417,6 +418,7 @@ export default function RequestPane() {
         {tab === "Auth" && <AuthEditor />}
         {tab === "Headers" && (
           <KeyValueEditor
+            bulkEdit
             variables={vars}
             label={grpc ? "Metadata" : "Headers"}
             rows={draft.headers}

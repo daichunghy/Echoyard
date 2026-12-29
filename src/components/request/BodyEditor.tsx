@@ -114,6 +114,7 @@ export default function BodyEditor() {
       )}
       {body.mode === "form-data" && (
         <KeyValueEditor
+          bulkEdit
           files
           variables={vars}
           label="Form data"
@@ -123,6 +124,7 @@ export default function BodyEditor() {
       )}
       {body.mode === "urlencoded" && (
         <KeyValueEditor
+          bulkEdit
           variables={vars}
           label="URL-encoded form"
           rows={body.urlencoded}
