@@ -275,7 +275,7 @@ test("keeps bulk edit in sync across URL edits, tabs, and colon keys (#146)", as
   await expect(url).toHaveValue("http://b.test/two?beta=2x");
 
   // Opening a new tab does not carry over the previous tab's bulk editor.
-  await page.getByRole("button", { name: "New request" }).click();
+  await page.getByRole("button", { name: "New tab" }).click();
   await expect(page.getByRole("button", { name: "Bulk edit" })).toBeVisible();
   await url.fill("http://c.test/three?gamma=3");
   await page.getByRole("button", { name: "Bulk edit" }).click();
