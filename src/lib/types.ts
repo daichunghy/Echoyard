@@ -421,6 +421,8 @@ export interface ProxyError {
   logs?: ScriptLog[];
   /** Set on a response reopened from History: when it was received. */
   savedAt?: string;
+  /** True for connection, read, or timeout failures that a runner may retry. */
+  retryable?: boolean;
 }
 
 export type ProxyResult = ProxyResponse | ProxyError;

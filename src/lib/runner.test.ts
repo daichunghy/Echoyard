@@ -234,7 +234,8 @@ describe("runCollection", () => {
     const report = await run(
       async () => {
         calls++;
-        if (calls === 1) return { ok: false, error: "timeout", timeMs: 15 };
+        if (calls === 1)
+          return { ok: false, error: "timeout", timeMs: 15, retryable: true };
         if (calls === 2)
           return {
             ...ok([], 429),
@@ -304,7 +305,7 @@ describe("runCollection", () => {
     const abort = new AbortController();
     const item = runItems(folder).slice(0, 1);
     const report = await run(
-      async () => ({ ok: false, error: "flaky", timeMs: 5 }),
+      async () => ({ ok: false, error: "flaky", timeMs: 5, retryable: true }),
       {
         retries: 3,
         retryDelayMs: 500,
@@ -315,6 +316,27 @@ describe("runCollection", () => {
     );
     expect(report.results).toEqual([]);
     expect(report.stopped).toBe("cancelled");
+  });
+
+  it("does not retry non-retryable errors such as script failures or unsupported CLI inputs", async () => {
+    const item = runItems(folder).slice(0, 1);
+    for (const error of [
+      "Before-request script failed: boom",
+      "Requests that send files can't be run from the command line.",
+    ]) {
+      let calls = 0;
+      const report = await run(
+        async () => {
+          calls++;
+          return { ok: false, error, timeMs: 0 };
+        },
+        { retries: 3, retryDelayMs: 10 },
+        item,
+      );
+      expect(calls).toBe(1);
+      expect(report.results[0]).toMatchObject({ passed: false, error });
+      expect(report.results[0]).not.toHaveProperty("attempts");
+    }
   });
 });
 

@@ -79,11 +79,17 @@ export interface Outcome {
 /** How long a stream that isn't live is read for, unless the request says. */
 export const DEFAULT_STREAM_LIMIT_MS = 30_000;
 
-function fail(error: string, started: number, status = 400): Outcome {
+function fail(
+  error: string,
+  started: number,
+  status = 400,
+  retryable = false,
+): Outcome {
   const result: ProxyError = {
     ok: false,
     error,
     timeMs: Math.round(performance.now() - started),
+    ...(retryable ? { retryable: true } : {}),
   };
   return { status, result };
 }
@@ -446,6 +452,7 @@ async function forward(
         `Could not reach ${url.host}${connections.via(url)}. ${failureReason(err, timeoutMs)}`,
         sendStarted,
         502,
+        true,
       );
     }
 
@@ -612,6 +619,7 @@ async function forward(
       `Could not read the response from ${url.host}. ${failureReason(err, timeoutMs)}`,
       sendStarted,
       502,
+      true,
     );
   }
   const buf = read.bytes;

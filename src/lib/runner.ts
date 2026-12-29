@@ -245,10 +245,17 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
             stopped = "cancelled";
             break run;
           }
-          sent = { ok: false, error: (err as Error).message, timeMs: 0 };
+          sent = {
+            ok: false,
+            error: (err as Error).message,
+            timeMs: 0,
+            retryable: true,
+          };
         }
         totalTimeMs += sent.timeMs;
-        const shouldRetry = !sent.ok || retryStatusSet.has(sent.status);
+        const shouldRetry = sent.ok
+          ? retryStatusSet.has(sent.status)
+          : sent.retryable === true;
         if (!shouldRetry || attempt > maxRetries) break;
         const headerDelay = sent.ok
           ? parseRetryAfterMs(sent.headers, now().getTime())
