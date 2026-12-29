@@ -138,13 +138,15 @@ export default function ImportDialog({
         lines.push(
           `Imported "${plan.collection.name}" with ${plural(requests, "request")}.`,
         );
-        const env = importEnvironment(
-          plan.environment.name,
-          plan.environment.variables,
-        );
-        lines.push(
-          `Its server and placeholders were added as the environment "${env.name}"${env.activated ? ", now active" : ". Select it to use them"}.`,
-        );
+        const envs = plan.environments ?? [plan.environment];
+        for (const specEnv of envs) {
+          const env = importEnvironment(specEnv.name, specEnv.variables);
+          lines.push(
+            envs.length === 1
+              ? `Its server and placeholders were added as the environment "${env.name}"${env.activated ? ", now active" : ". Select it to use them"}.`
+              : `Added the environment "${env.name}"${env.activated ? ", now active" : ""}.`,
+          );
+        }
         break;
       }
       case "har": {

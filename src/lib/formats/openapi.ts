@@ -51,8 +51,10 @@ export function isOpenApi(doc: unknown): boolean {
 
 export interface OpenApiImport {
   collection: CollectionFolder;
-  /** baseUrl, path parameters and auth placeholders, as an environment. */
+  /** baseUrl, path parameters and auth placeholders, as an environment (first server). */
   environment: { name: string; variables: KeyValue[] };
+  /** One environment per server when an OpenAPI 3 document lists several servers (#139). */
+  environments?: { name: string; variables: KeyValue[] }[];
   /** "OpenAPI 3.1", "Swagger 2.0", ... */
   version: string;
   warnings: string[];
@@ -370,6 +372,82 @@ function fieldPaths(value: unknown, parent = ""): string[] {
 }
 
 // ---------- servers ----------
+
+interface ServerEntry {
+  name: string;
+  baseUrl: string;
+  variables: KeyValue[];
+}
+
+function serverEntries(
+  doc: Obj,
+  title: string,
+  warn: (m: string) => void,
+): ServerEntry[] {
+  if (isVersion(doc.swagger)) {
+    const url = serverUrl(doc, warn);
+    return [{ name: title, baseUrl: url, variables: [] }];
+  }
+  const servers = Array.isArray(doc.servers) ? doc.servers.filter(isObj) : [];
+  if (!servers.length) {
+    warn("The API lists no servers, so set baseUrl in the new environment.");
+    return [{ name: title, baseUrl: "", variables: [] }];
+  }
+  if (servers.length === 1) {
+    const url = serverUrl(doc, warn);
+    return [{ name: title, baseUrl: url, variables: [] }];
+  }
+  const seen = new Set<string>();
+  return servers.map((server, idx) => {
+    const vars = isObj(server.variables) ? server.variables : {};
+    const varRows: KeyValue[] = [];
+    const baseUrl = str(server.url)
+      .replace(/\{([^}]+)\}/g, (m, name: string) => {
+        const v = vars[name];
+        if (!isObj(v)) return m;
+        const def = v.default !== undefined ? str(v.default) : "";
+        const enums = Array.isArray(v.enum)
+          ? v.enum.map(str).filter(Boolean)
+          : [];
+        const note = [
+          str(v.description).trim(),
+          enums.length ? `Allowed: ${enums.join(", ")}` : "",
+        ]
+          .filter(Boolean)
+          .join(" — ");
+        if (name !== "baseUrl" && !varRows.some((r) => r.key === name)) {
+          varRows.push({
+            id: uid(),
+            key: name,
+            value: def,
+            enabled: true,
+            ...(note ? { description: note } : {}),
+          });
+        }
+        return `{{${name}}}`;
+      })
+      .replace(/\/+$/, "");
+    const resolvedPreview = baseUrl.replace(
+      /\{\{([^}]+)\}\}/g,
+      (m, name: string) => {
+        const found = varRows.find((r) => r.key === name);
+        return found ? found.value : m;
+      },
+    );
+    if (!/^[a-z][\w+.-]*:\/\//i.test(resolvedPreview))
+      warn(
+        `The server URL "${baseUrl}" is relative, so set baseUrl to the full address in the new environment.`,
+      );
+    const label =
+      str(server.description).trim() ||
+      resolvedPreview ||
+      `${title} (server ${idx + 1})`;
+    let name = label;
+    for (let n = 2; seen.has(name); n++) name = `${label} (${n})`;
+    seen.add(name);
+    return { name, baseUrl, variables: varRows };
+  });
+}
 
 function serverUrl(doc: Obj, warn: (m: string) => void): string {
   if (isVersion(doc.swagger)) {
@@ -876,7 +954,7 @@ export function fromOpenApi(
   const info = isObj(doc.info) ? doc.info : {};
   const title = str(info.title).trim() || "Imported API";
 
-  const baseUrl = serverUrl(doc, warn);
+  const servers = serverEntries(doc, title, warn);
   const root: CollectionNode[] = [];
   const folders = new Map<string, CollectionFolder>();
   // Folders follow the order of the top-level tags list, then first use.
@@ -940,9 +1018,23 @@ export function fromOpenApi(
   }
 
   const usedFolders = [...folders.values()].filter((f) => f.children.length);
-  const variables: KeyValue[] = [row("baseUrl", baseUrl)];
-  for (const [k, v] of pathVars) if (k !== "baseUrl") variables.push(row(k, v));
-  for (const k of authVars) if (!pathVars.has(k)) variables.push(row(k, ""));
+  const sharedVars = (): KeyValue[] => {
+    const out: KeyValue[] = [];
+    for (const [k, v] of pathVars) if (k !== "baseUrl") out.push(row(k, v));
+    for (const k of authVars) if (!pathVars.has(k)) out.push(row(k, ""));
+    return out;
+  };
+  const environments = servers.map((s) => {
+    const taken = new Set(["baseUrl", ...s.variables.map((v) => v.key)]);
+    return {
+      name: s.name,
+      variables: [
+        row("baseUrl", s.baseUrl),
+        ...s.variables,
+        ...sharedVars().filter((v) => !taken.has(v.key)),
+      ],
+    };
+  });
 
   return {
     collection: {
@@ -952,7 +1044,8 @@ export function fromOpenApi(
       ...docsFrom(info.description ?? info.summary),
       children: [...usedFolders, ...root],
     },
-    environment: { name: title, variables },
+    environment: environments[0],
+    ...(environments.length > 1 ? { environments } : {}),
     version,
     warnings,
     bodies,

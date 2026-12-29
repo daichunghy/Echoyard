@@ -60,10 +60,13 @@ describe("fromOpenApi: OpenAPI 3.0 (YAML petstore)", () => {
     expect(first.request.savedId).toBe(first.id);
   });
 
-  it("puts the first server, with variables resolved, in baseUrl", () => {
-    expect(result.environment.name).toBe("Swagger Petstore");
+  it("creates one environment per server, keeping the first as environment", () => {
+    expect(result.environment.name).toBe("https://petstore.example.com/v1");
+    expect(result.environments).toHaveLength(2);
     expect(vars(result)).toEqual({
-      baseUrl: "https://petstore.example.com/v1",
+      baseUrl: "{{scheme}}://petstore.example.com/{{version}}",
+      scheme: "https",
+      version: "v1",
       petId: "42",
       bearerToken: "",
       apiKey: "",
@@ -137,7 +140,6 @@ describe("fromOpenApi: OpenAPI 3.0 (YAML petstore)", () => {
 
   it("warns about what it left out", () => {
     expect(result.warnings).toEqual([
-      "The API lists 2 servers; baseUrl was set to the first, https://petstore.example.com/v1.",
       '"List all pets": cookie parameter "session" was left out.',
       '"Upload a photo": choose a file for field "file" before sending.',
       "TRACE /health was left out, because TRACE isn't supported.",
@@ -279,6 +281,60 @@ describe("fromOpenApi: $ref cycles and bad input", () => {
     expect(
       fromOpenApi({ openapi: "3.0.0", info: {}, paths: {} }).warnings[0],
     ).toContain("no servers");
+  });
+
+  it("creates one environment per OpenAPI 3 server with {{var}} placeholders (#139)", () => {
+    const r = fromOpenApi({
+      openapi: "3.0.3",
+      info: { title: "Multi" },
+      servers: [
+        {
+          url: "https://{env}.example.com:{port}/v1/",
+          description: "Production",
+          variables: {
+            env: { default: "api", enum: ["api", "eu"] },
+            port: { default: "443", description: "HTTPS port" },
+          },
+        },
+        {
+          url: "https://staging.example.com/v1",
+          description: "Staging",
+        },
+        {
+          url: "https://sandbox.example.com/v1",
+        },
+      ],
+      paths: {
+        "/users/{id}": {
+          get: {
+            parameters: [{ name: "id", in: "path", required: true }],
+            responses: { "200": {} },
+          },
+        },
+      },
+    });
+    expect(r.warnings).toEqual([]);
+    expect(r.environments).toHaveLength(3);
+    expect(r.environment).toEqual(r.environments![0]);
+    expect(r.environments!.map((e) => e.name)).toEqual([
+      "Production",
+      "Staging",
+      "https://sandbox.example.com/v1",
+    ]);
+    const prod = Object.fromEntries(
+      r.environments![0].variables.map((v) => [v.key, v]),
+    );
+    expect(prod.baseUrl.value).toBe("https://{{env}}.example.com:{{port}}/v1");
+    expect(prod.env.value).toBe("api");
+    expect(prod.env.description).toBe("Allowed: api, eu");
+    expect(prod.port.value).toBe("443");
+    expect(prod.port.description).toBe("HTTPS port");
+    expect(prod.id.value).toBe("");
+    const staging = Object.fromEntries(
+      r.environments![1].variables.map((v) => [v.key, v.value]),
+    );
+    expect(staging.baseUrl).toBe("https://staging.example.com/v1");
+    expect(staging.id).toBe("");
   });
 
   it("rejects documents it can't read", () => {

@@ -102,6 +102,8 @@ export type ImportPlan =
       collection: CollectionFolder;
       /** baseUrl, path parameters and auth placeholders. */
       environment: { name: string; variables: KeyValue[] };
+      /** One environment per OpenAPI server when several are listed (#139). */
+      environments?: { name: string; variables: KeyValue[] }[];
       /** e.g. "OpenAPI 3.1.0" */
       version: string;
       /** See OpenApiImport. */
@@ -158,15 +160,29 @@ export function prepareImport(
         throw new Error(
           "This looks like an OpenAPI document, but it isn't valid JSON or YAML.",
         );
-      const { collection, environment, version, bodies, warnings } =
-        fromOpenApi(doc, options);
+      const {
+        collection,
+        environment,
+        environments,
+        version,
+        bodies,
+        warnings,
+      } = fromOpenApi(doc, options);
       collection.source = specSource(
         text,
         filename ? { file: filename } : {},
         collection,
         options,
       );
-      return { format, collection, environment, version, bodies, warnings };
+      return {
+        format,
+        collection,
+        environment,
+        ...(environments ? { environments } : {}),
+        version,
+        bodies,
+        warnings,
+      };
     }
     case "har": {
       const doc = parseDocument(text);
@@ -212,7 +228,8 @@ export function describeImport(plan: ImportPlan): string {
       return `Postman environment "${plan.environment.name}": found ${plural(plan.environment.variables.length, "variable")}.`;
     case "openapi": {
       const { requests, folders } = countNodes([plan.collection]);
-      return `${plan.version} "${plan.collection.name}": found ${plural(requests, "request")} in ${plural(folders, "folder")}, 1 environment.`;
+      const envCount = plan.environments?.length ?? 1;
+      return `${plan.version} "${plan.collection.name}": found ${plural(requests, "request")} in ${plural(folders, "folder")}, ${plural(envCount, "environment")}.`;
     }
     case "har": {
       const { requests, folders } = countNodes(plan.collection.children);
