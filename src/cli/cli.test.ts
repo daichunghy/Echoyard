@@ -17,6 +17,7 @@ import {
 import { createBackup } from "@/lib/formats/backup";
 import type { CollectionFolder, RequestDraft } from "@/lib/types";
 import { newRequest } from "@/lib/utils";
+import { loadSource } from "./load";
 import { main } from "./main";
 
 let server: http.Server;
@@ -497,4 +498,48 @@ describe("echoyard run (#50)", () => {
     ]);
     expect(stdout).toContain("log: from the sandbox");
   }, 30_000);
+
+  it("loads every OpenAPI server environment and keeps the first as default (#139)", async () => {
+    const spec = await write("multi-server.json", {
+      openapi: "3.0.3",
+      info: { title: "Multi", version: "1.0.0" },
+      servers: [
+        { url: `${base}/primary`, description: "Primary" },
+        { url: `${base}/staging`, description: "Staging" },
+      ],
+      paths: {
+        "/ping": {
+          get: { responses: { "200": { description: "ok" } } },
+        },
+      },
+    });
+    const loaded = await loadSource(spec);
+    expect(loaded.environments.map((e) => e.name)).toEqual([
+      "Primary",
+      "Staging",
+    ]);
+    expect(loaded.defaultEnvironment?.name).toBe("Primary");
+    expect(
+      loaded.environments.find((e) => e.name === "Staging")?.variables[0],
+    ).toMatchObject({ key: "baseUrl", value: `${base}/staging` });
+
+    const defRun = await cli("run", spec, "--reporter", "json");
+    expect(defRun.code).toBe(0);
+    const defReport = JSON.parse(defRun.out) as { environment?: string };
+    expect(defReport.environment).toBe("Primary");
+
+    const stagingRun = await cli(
+      "run",
+      spec,
+      "--env",
+      "Staging",
+      "--reporter",
+      "json",
+    );
+    expect(stagingRun.code).toBe(0);
+    const stagingReport = JSON.parse(stagingRun.out) as {
+      environment?: string;
+    };
+    expect(stagingReport.environment).toBe("Staging");
+  });
 });

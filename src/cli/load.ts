@@ -93,16 +93,17 @@ export async function loadSource(file: string): Promise<Source> {
         collections: [plan.collection],
       };
     case "openapi": {
-      const env = environment(
-        plan.environment.name,
-        plan.environment.variables,
-      );
+      const entries =
+        plan.environments && plan.environments.length > 0
+          ? plan.environments
+          : [plan.environment];
+      const envs = entries.map((e) => environment(e.name, e.variables));
       return {
         ...base,
         name: plan.collection.name,
         collections: [plan.collection],
-        environments: [env],
-        defaultEnvironment: env,
+        environments: envs,
+        defaultEnvironment: envs[0],
       };
     }
     case "insomnia":
