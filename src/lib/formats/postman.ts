@@ -1,6 +1,8 @@
 import type {
+  Assertion,
   AuthConfig,
   BodyConfig,
+  Capture,
   CollectionFolder,
   CollectionNode,
   HttpMethod,
@@ -136,6 +138,117 @@ function ownScripts(scripts: Scripts | undefined): { event?: PmEvent[] } {
       : [];
   });
   return event.length ? { event } : {};
+}
+
+function postmanTargetExpr(target: string): string {
+  const t = target.trim();
+  if (t === "res.status") return "pm.response.code";
+  if (t === "res.responseTime") return "pm.response.responseTime";
+  if (t.startsWith("res.headers.")) {
+    return `pm.response.headers.get(${JSON.stringify(t.slice("res.headers.".length))})`;
+  }
+  if (t === "res.body") return "pm.response.json()";
+  if (t.startsWith("res.body.")) {
+    const segs = t
+      .slice("res.body.".length)
+      .split(/\.|\[|\]/)
+      .filter(Boolean);
+    const chain = segs
+      .map((s) => (/^\d+$/.test(s) ? `[${s}]` : `[${JSON.stringify(s)}]`))
+      .join("?.");
+    return `pm.response.json()?.${chain}`;
+  }
+  return `undefined /* unsupported target: ${t.replaceAll("*/", "* /")} */`;
+}
+
+function expectedLiteral(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed !== "" && /^-?\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
+  if (trimmed === "true" || trimmed === "false" || trimmed === "null") {
+    return trimmed;
+  }
+  return JSON.stringify(raw);
+}
+
+function assertionToPostman(a: Assertion): string {
+  const label = JSON.stringify(
+    a.operator === "isDefined"
+      ? `${a.target} isDefined`
+      : `${a.target} ${a.operator} ${a.expected}`,
+  );
+  const expr = postmanTargetExpr(a.target);
+  const lit = expectedLiteral(a.expected);
+  switch (a.operator) {
+    case "eq":
+      return `pm.test(${label}, () => { pm.expect(${expr}).to.eql(${lit}); });`;
+    case "neq":
+      return `pm.test(${label}, () => { pm.expect(${expr}).to.not.eql(${lit}); });`;
+    case "gt":
+      return `pm.test(${label}, () => { pm.expect(Number(${expr})).to.be.above(${Number(a.expected)}); });`;
+    case "lt":
+      return `pm.test(${label}, () => { pm.expect(Number(${expr})).to.be.below(${Number(a.expected)}); });`;
+    case "contains":
+      return `pm.test(${label}, () => { pm.expect(String(${expr} ?? "")).to.include(${JSON.stringify(a.expected)}); });`;
+    case "matches":
+      return `pm.test(${label}, () => { pm.expect(String(${expr} ?? "")).to.match(new RegExp(${JSON.stringify(a.expected)})); });`;
+    case "isDefined":
+      return `pm.test(${label}, () => { pm.expect(${expr}).to.not.be.undefined; });`;
+    case "isType":
+      return `pm.test(${label}, () => { pm.expect(${expr}).to.be.a(${JSON.stringify(a.expected)}); });`;
+    case "matchesSchema":
+      return `// Unsupported in automatic Postman export: ${a.target} matchesSchema`;
+  }
+}
+
+const CAPTURE_SETTER: Record<Capture["scope"], string> = {
+  environment: "pm.environment.set",
+  collection: "pm.collectionVariables.set",
+  runtime: "pm.variables.set",
+};
+
+function ownRequestEvents(r: RequestDraft): { event?: PmEvent[] } {
+  const base = ownScripts(r.scripts).event ?? [];
+  const extraLines = [
+    ...(r.assertions ?? []).filter((a) => a.enabled).map(assertionToPostman),
+    ...(r.captures ?? [])
+      .filter((c) => c.enabled && c.name.trim())
+      .map(
+        (c) =>
+          `${CAPTURE_SETTER[c.scope]}(${JSON.stringify(c.name.trim())}, ${postmanTargetExpr(c.target)});`,
+      ),
+  ];
+  if (!extraLines.length) return base.length ? { event: base } : {};
+  const existing = base.find((e) => e.listen === "test");
+  if (existing) {
+    const prev = existing.script?.exec;
+    const prevLines = Array.isArray(prev)
+      ? prev
+      : prev
+        ? prev.split("\n")
+        : [];
+    return {
+      event: base.map((e) =>
+        e === existing
+          ? {
+              ...e,
+              script: {
+                type: "text/javascript",
+                exec: [...prevLines, ...extraLines],
+              },
+            }
+          : e,
+      ),
+    };
+  }
+  return {
+    event: [
+      ...base,
+      {
+        listen: "test",
+        script: { type: "text/javascript", exec: extraLines },
+      },
+    ],
+  };
 }
 
 const kv = (rows: KeyValue[]): PmKV[] =>
@@ -373,7 +486,7 @@ function exportNode(n: CollectionNode): PmItem {
         request: exportRequest(n.request),
         ...exportExamples(n.request),
         ...ownVariables(n.request.variables),
-        ...ownScripts(n.request.scripts),
+        ...ownRequestEvents(n.request),
       };
 }
 
