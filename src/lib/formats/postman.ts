@@ -221,11 +221,7 @@ function ownRequestEvents(r: RequestDraft): { event?: PmEvent[] } {
   const existing = base.find((e) => e.listen === "test");
   if (existing) {
     const prev = existing.script?.exec;
-    const prevLines = Array.isArray(prev)
-      ? prev
-      : prev
-        ? prev.split("\n")
-        : [];
+    const prevLines = Array.isArray(prev) ? prev : prev ? prev.split("\n") : [];
     return {
       event: base.map((e) =>
         e === existing

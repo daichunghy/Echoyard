@@ -703,17 +703,71 @@ describe("assertions and capture rules on export (#111)", () => {
             url: "https://api.test/users/1",
             scripts: { pre: "", post: 'console.log("done");' },
             assertions: [
-              { id: "a1", enabled: true, target: "res.status", operator: "eq", expected: "200" },
-              { id: "a2", enabled: false, target: "res.status", operator: "eq", expected: "404" },
-              { id: "a3", enabled: true, target: "res.headers.content-type", operator: "contains", expected: "json" },
-              { id: "a4", enabled: true, target: "res.body.data.id", operator: "isDefined", expected: "" },
-              { id: "a5", enabled: true, target: "res.body", operator: "matchesSchema", expected: '{"type":"object"}' },
+              {
+                id: "a1",
+                enabled: true,
+                target: "res.status",
+                operator: "eq",
+                expected: "200",
+              },
+              {
+                id: "a2",
+                enabled: false,
+                target: "res.status",
+                operator: "eq",
+                expected: "404",
+              },
+              {
+                id: "a3",
+                enabled: true,
+                target: "res.headers.content-type",
+                operator: "contains",
+                expected: "json",
+              },
+              {
+                id: "a4",
+                enabled: true,
+                target: "res.body.data.id",
+                operator: "isDefined",
+                expected: "",
+              },
+              {
+                id: "a5",
+                enabled: true,
+                target: "res.body",
+                operator: "matchesSchema",
+                expected: '{"type":"object"}',
+              },
             ],
             captures: [
-              { id: "k1", enabled: true, name: "token", target: "res.body.data.token", scope: "environment" },
-              { id: "k2", enabled: true, name: "reqId", target: "res.headers.x-request-id", scope: "collection" },
-              { id: "k3", enabled: true, name: "tmp", target: "res.responseTime", scope: "runtime" },
-              { id: "k4", enabled: false, name: "ignored", target: "res.body.ignored", scope: "environment" },
+              {
+                id: "k1",
+                enabled: true,
+                name: "token",
+                target: "res.body.data.token",
+                scope: "environment",
+              },
+              {
+                id: "k2",
+                enabled: true,
+                name: "reqId",
+                target: "res.headers.x-request-id",
+                scope: "collection",
+              },
+              {
+                id: "k3",
+                enabled: true,
+                name: "tmp",
+                target: "res.responseTime",
+                scope: "runtime",
+              },
+              {
+                id: "k4",
+                enabled: false,
+                name: "ignored",
+                target: "res.body.ignored",
+                scope: "environment",
+              },
             ],
           }),
         },
@@ -730,13 +784,19 @@ describe("assertions and capture rules on export (#111)", () => {
     expect(script).toContain("pm.expect(pm.response.code).to.eql(200)");
     expect(script).not.toContain("404");
     expect(script).toContain('pm.response.headers.get("content-type")');
-    expect(script).toContain(".to.include(\"json\")");
+    expect(script).toContain('.to.include("json")');
     expect(script).toContain('pm.response.json()?.["data"]?.["id"]');
     expect(script).toContain("to.not.be.undefined");
     expect(script).toContain("matchesSchema");
-    expect(script).toContain('pm.environment.set("token", pm.response.json()?.["data"]?.["token"])');
-    expect(script).toContain('pm.collectionVariables.set("reqId", pm.response.headers.get("x-request-id"))');
-    expect(script).toContain('pm.variables.set("tmp", pm.response.responseTime)');
+    expect(script).toContain(
+      'pm.environment.set("token", pm.response.json()?.["data"]?.["token"])',
+    );
+    expect(script).toContain(
+      'pm.collectionVariables.set("reqId", pm.response.headers.get("x-request-id"))',
+    );
+    expect(script).toContain(
+      'pm.variables.set("tmp", pm.response.responseTime)',
+    );
     expect(script).not.toContain("ignored");
   });
 
@@ -745,9 +805,14 @@ describe("assertions and capture rules on export (#111)", () => {
       id: "c2",
       type: "folder",
       name: "Plain",
-      children: [{ id: "r1", type: "request", request: newRequest({ url: "https://api.test" }) }],
+      children: [
+        {
+          id: "r1",
+          type: "request",
+          request: newRequest({ url: "https://api.test" }),
+        },
+      ],
     };
     expect(toPostman(col).item[0].event).toBeUndefined();
   });
 });
-
