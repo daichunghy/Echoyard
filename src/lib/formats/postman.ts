@@ -163,17 +163,19 @@ function postmanTargetExpr(target: string): string {
 
 const NUMBER_TEXT = /^-?\d+(?:\.\d+)?$/;
 
-/**
- * Numbers that can't be written as a literal: a leading zero is a syntax error
- * or octal, and an integer past the safe range would be rounded.
- */
-const isAwkwardNumber = (text: string): boolean =>
-  NUMBER_TEXT.test(text) &&
-  (/^-?0\d/.test(text) || !Number.isSafeInteger(Math.trunc(Number(text))));
+/** An integer part past the safe range would be rounded. */
+const isSafeNumber = (value: number): boolean =>
+  Number.isSafeInteger(Math.trunc(value));
 
 function expectedLiteral(raw: string): string {
   const trimmed = raw.trim();
-  if (NUMBER_TEXT.test(trimmed)) return trimmed;
+  if (NUMBER_TEXT.test(trimmed)) {
+    if (!isSafeNumber(Number(trimmed))) return JSON.stringify(raw);
+    // A leading zero is a syntax error or octal in a literal.
+    return /^-?0\d/.test(trimmed)
+      ? `Number(${JSON.stringify(trimmed)})`
+      : trimmed;
+  }
   if (trimmed === "true" || trimmed === "false" || trimmed === "null") {
     return trimmed;
   }
@@ -188,16 +190,25 @@ function equalityTest(
   negate: boolean,
 ): string {
   const to = negate ? "to.not.eql" : "to.eql";
-  const trimmed = raw.trim();
-  if (!isAwkwardNumber(trimmed))
-    return `pm.test(${label}, () => { pm.expect(${expr}).${to}(${expectedLiteral(raw)}); });`;
   const text = JSON.stringify(raw);
+  const literal = expectedLiteral(raw);
+  const trimmed = raw.trim();
+  const unsafe = NUMBER_TEXT.test(trimmed) && !isSafeNumber(Number(trimmed));
+  // These two are always numbers, so there is no type to check.
+  const numeric =
+    expr === "pm.response.code" || expr === "pm.response.responseTime";
+  if (!unsafe && (literal === text || numeric))
+    return `pm.test(${label}, () => { pm.expect(${expr}).${to}(${literal}); });`;
   // The response's big integers are already rounded here, so fail rather than
   // report a result that may be wrong.
-  const want = Number.isSafeInteger(Math.trunc(Number(trimmed)))
-    ? `typeof actual === "number" ? Number(${JSON.stringify(trimmed)}) : ${text}`
-    : text;
-  return `pm.test(${label}, () => { const actual = ${expr}; pm.expect(typeof actual === "number" && !Number.isSafeInteger(Math.trunc(actual)), "number too large to compare exactly").to.equal(false); pm.expect(actual).${to}(${want}); });`;
+  const guard = unsafe
+    ? ` pm.expect(typeof actual === "number" && !Number.isSafeInteger(Math.trunc(actual)), "number too large to compare exactly").to.equal(false);`
+    : "";
+  const want =
+    literal === text
+      ? text
+      : `typeof actual === "string" ? ${text} : ${literal}`;
+  return `pm.test(${label}, () => { const actual = ${expr};${guard} pm.expect(actual).${to}(${want}); });`;
 }
 
 /** Keeps text on one line, so it can't end a // comment and become code. */

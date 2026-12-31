@@ -868,6 +868,19 @@ describe("exported assertion scripts (#111)", () => {
     expect(() => run({ expected: "09" }, "09")).not.toThrow();
   });
 
+  it.each([
+    ["200", "200", 200],
+    ["1.50", "1.50", 1.5],
+    ["true", "true", true],
+    ["false", "false", false],
+    ["null", "null", null],
+  ])("matches %s as text or as a value", (expected, text, value) => {
+    for (const actual of [text, value]) {
+      expect(() => run({ expected }, actual)).not.toThrow();
+      expect(() => run({ operator: "neq", expected }, actual)).toThrow();
+    }
+  });
+
   it("does not round integers past the safe range", () => {
     const expected = "9007199254740993";
     expect(() => run({ expected }, expected)).not.toThrow();
