@@ -281,7 +281,8 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
       const result = toResult(item, i, sent, attempts, totalTimeMs);
       results.push(result);
       if (result.response) {
-        retainedBytes += result.response.sizeBytes ?? result.response.body.length;
+        retainedBytes +=
+          result.response.sizeBytes ?? result.response.body.length;
         while (retainedBytes > maxRetainedBytes) {
           let evict = results.findIndex(
             (r, idx) => idx < results.length - 1 && r.passed && r.response,
@@ -293,8 +294,7 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
           }
           if (evict === -1) break;
           const prev = results[evict];
-          const bytes =
-            prev.response!.sizeBytes ?? prev.response!.body.length;
+          const bytes = prev.response!.sizeBytes ?? prev.response!.body.length;
           results[evict] = {
             ...prev,
             response: undefined,

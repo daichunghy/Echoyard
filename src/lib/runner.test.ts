@@ -487,7 +487,11 @@ describe("response memory and data-row caps (#131)", () => {
     const rows = Array.from({ length: MAX_ITERATIONS + 5 }, (_, i) => ({
       i: String(i),
     }));
-    const r = await run(async () => ok(), { data: rows }, runItems(folder).slice(0, 1));
+    const r = await run(
+      async () => ok(),
+      { data: rows },
+      runItems(folder).slice(0, 1),
+    );
     expect(r.iterations).toBe(MAX_ITERATIONS);
     expect(r.results).toHaveLength(MAX_ITERATIONS);
   });
@@ -496,7 +500,11 @@ describe("response memory and data-row caps (#131)", () => {
     const items = runItems(folder).slice(0, 1);
     const r = await run(
       async (_item, _vars, iteration) => {
-        const res = ok(iteration === 1 ? [{ id: "1", name: "fail", passed: false, message: "boom" }] : []);
+        const res = ok(
+          iteration === 1
+            ? [{ id: "1", name: "fail", passed: false, message: "boom" }]
+            : [],
+        );
         return { ...res, body: "x".repeat(10), sizeBytes: 10 };
       },
       { iterations: 4, maxRetainedResponseBytes: 25 },
@@ -513,4 +521,3 @@ describe("response memory and data-row caps (#131)", () => {
     expect(r.results[3].responseDropped).toBeUndefined();
   });
 });
-
