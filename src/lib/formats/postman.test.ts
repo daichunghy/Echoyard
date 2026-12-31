@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { chai, describe, expect, it } from "vitest";
 import { inheritedAuth, withEffectiveAuth } from "../auth";
 import { fromPostman, POSTMAN_SCHEMA, toPostman } from "./postman";
-import type { CollectionFolder, CollectionRequest } from "../types";
+import type { Assertion, CollectionFolder, CollectionRequest } from "../types";
+import { newAssertion } from "../assertions";
 import { newRequest } from "../utils";
 
 const row = (key: string, value: string, enabled = true) => ({
@@ -814,5 +815,68 @@ describe("assertions and capture rules on export (#111)", () => {
       ],
     };
     expect(toPostman(col).item[0].event).toBeUndefined();
+  });
+});
+
+describe("exported assertion scripts (#111)", () => {
+  const script = (assertion: Partial<Assertion>): string => {
+    const col: CollectionFolder = {
+      id: "c",
+      type: "folder",
+      name: "C",
+      children: [
+        {
+          id: "r",
+          type: "request",
+          request: newRequest({
+            url: "https://api.test",
+            assertions: [newAssertion({ target: "res.body.v", ...assertion })],
+          }),
+        },
+      ],
+    };
+    const exec = toPostman(col).item[0].event?.[0].script?.exec;
+    return Array.isArray(exec) ? exec.join("\n") : (exec ?? "");
+  };
+
+  /** Runs the script against a body of {"v": value}; throws if it fails. */
+  const run = (assertion: Partial<Assertion>, value: unknown) => {
+    const pm = {
+      expect: chai.expect,
+      test: (_name: string, body: () => void) => body(),
+      response: { json: () => ({ v: value }) },
+    };
+    new Function("pm", `"use strict";\n${script(assertion)}`)(pm);
+  };
+
+  it.each(["\n", "\r", "\u2028", "\u2029"])(
+    "keeps a schema target containing %j inside its comment",
+    (end) => {
+      const code = script({
+        target: `res.body${end}throw new Error("injected")//`,
+        operator: "matchesSchema",
+      });
+      expect(() => new Function(code)()).not.toThrow();
+    },
+  );
+
+  it("compares a number with leading zeros by the value's type", () => {
+    expect(() => run({ expected: "007" }, "007")).not.toThrow();
+    expect(() => run({ expected: "007" }, 7)).not.toThrow();
+    expect(() => run({ expected: "007" }, "7")).toThrow();
+    expect(() => run({ operator: "neq", expected: "007" }, 7)).toThrow();
+    expect(() => run({ expected: "09" }, "09")).not.toThrow();
+  });
+
+  it("does not round integers past the safe range", () => {
+    const expected = "9007199254740993";
+    expect(() => run({ expected }, expected)).not.toThrow();
+    expect(() => run({ expected }, "9007199254740992")).toThrow();
+    // Parsed JSON has already rounded these, so neither operator may pass.
+    const rounded = Number(expected);
+    expect(() => run({ expected }, rounded)).toThrow("too large");
+    expect(() => run({ operator: "neq", expected }, rounded)).toThrow(
+      "too large",
+    );
   });
 });

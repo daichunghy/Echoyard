@@ -161,14 +161,48 @@ function postmanTargetExpr(target: string): string {
   return `undefined /* unsupported target: ${t.replaceAll("*/", "* /")} */`;
 }
 
+const NUMBER_TEXT = /^-?\d+(?:\.\d+)?$/;
+
+/**
+ * Numbers that can't be written as a literal: a leading zero is a syntax error
+ * or octal, and an integer past the safe range would be rounded.
+ */
+const isAwkwardNumber = (text: string): boolean =>
+  NUMBER_TEXT.test(text) &&
+  (/^-?0\d/.test(text) || !Number.isSafeInteger(Math.trunc(Number(text))));
+
 function expectedLiteral(raw: string): string {
   const trimmed = raw.trim();
-  if (trimmed !== "" && /^-?\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
+  if (NUMBER_TEXT.test(trimmed)) return trimmed;
   if (trimmed === "true" || trimmed === "false" || trimmed === "null") {
     return trimmed;
   }
   return JSON.stringify(raw);
 }
+
+/** An eq or neq test. As in the app, the value's type decides how it compares. */
+function equalityTest(
+  label: string,
+  expr: string,
+  raw: string,
+  negate: boolean,
+): string {
+  const to = negate ? "to.not.eql" : "to.eql";
+  const trimmed = raw.trim();
+  if (!isAwkwardNumber(trimmed))
+    return `pm.test(${label}, () => { pm.expect(${expr}).${to}(${expectedLiteral(raw)}); });`;
+  const text = JSON.stringify(raw);
+  // The response's big integers are already rounded here, so fail rather than
+  // report a result that may be wrong.
+  const want = Number.isSafeInteger(Math.trunc(Number(trimmed)))
+    ? `typeof actual === "number" ? Number(${JSON.stringify(trimmed)}) : ${text}`
+    : text;
+  return `pm.test(${label}, () => { const actual = ${expr}; pm.expect(typeof actual === "number" && !Number.isSafeInteger(Math.trunc(actual)), "number too large to compare exactly").to.equal(false); pm.expect(actual).${to}(${want}); });`;
+}
+
+/** Keeps text on one line, so it can't end a // comment and become code. */
+const commentText = (text: string): string =>
+  text.replace(/[\r\n\u2028\u2029]+/g, " ");
 
 function assertionToPostman(a: Assertion): string {
   const label = JSON.stringify(
@@ -177,12 +211,11 @@ function assertionToPostman(a: Assertion): string {
       : `${a.target} ${a.operator} ${a.expected}`,
   );
   const expr = postmanTargetExpr(a.target);
-  const lit = expectedLiteral(a.expected);
   switch (a.operator) {
     case "eq":
-      return `pm.test(${label}, () => { pm.expect(${expr}).to.eql(${lit}); });`;
+      return equalityTest(label, expr, a.expected, false);
     case "neq":
-      return `pm.test(${label}, () => { pm.expect(${expr}).to.not.eql(${lit}); });`;
+      return equalityTest(label, expr, a.expected, true);
     case "gt":
       return `pm.test(${label}, () => { pm.expect(Number(${expr})).to.be.above(${Number(a.expected)}); });`;
     case "lt":
@@ -196,7 +229,7 @@ function assertionToPostman(a: Assertion): string {
     case "isType":
       return `pm.test(${label}, () => { pm.expect(${expr}).to.be.a(${JSON.stringify(a.expected)}); });`;
     case "matchesSchema":
-      return `// Unsupported in automatic Postman export: ${a.target} matchesSchema`;
+      return `// Unsupported in automatic Postman export: ${commentText(a.target)} matchesSchema`;
   }
 }
 
