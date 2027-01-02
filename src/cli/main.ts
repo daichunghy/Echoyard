@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import {
+  MAX_ITERATIONS,
   parseDataFile,
   type RunReport,
   type RunResult,
@@ -179,6 +180,11 @@ export async function main(argv: string[], io: Output): Promise<number> {
         throw new UsageError((err as Error).message);
       }
       data = parseDataFile(text, values.data);
+      if (data.length > MAX_ITERATIONS) {
+        io.err(
+          `Warning: ${plural(data.length - MAX_ITERATIONS, "data row")} skipped; runs are capped at ${MAX_ITERATIONS} iterations.`,
+        );
+      }
     }
 
     const report = await run(source, {

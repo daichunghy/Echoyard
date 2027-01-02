@@ -12,6 +12,7 @@ import {
   toJsonReport,
   type RunItem,
   type RunOptions,
+  type RunResult,
 } from "./runner";
 import type { CollectionFolder, ProxyResult, TestResult } from "./types";
 import { newRequest } from "./utils";
@@ -115,7 +116,12 @@ describe("runCollection", () => {
       items,
     );
     expect(calls).toEqual(["1:c2", "1:a", "2:c2", "2:a"]);
-    expect(progress).toHaveBeenLastCalledWith(expect.anything(), 4, 4);
+    expect(progress).toHaveBeenLastCalledWith(
+      expect.anything(),
+      4,
+      4,
+      report.results,
+    );
     expect(report).toMatchObject({
       name: "Shop",
       environment: "Dev",
@@ -483,7 +489,7 @@ describe("reports", () => {
 });
 
 describe("response memory and data-row caps (#131)", () => {
-  it("caps data-file iterations at MAX_ITERATIONS", async () => {
+  it("caps data-file iterations at MAX_ITERATIONS and reports skipped rows", async () => {
     const rows = Array.from({ length: MAX_ITERATIONS + 5 }, (_, i) => ({
       i: String(i),
     }));
@@ -494,6 +500,7 @@ describe("response memory and data-row caps (#131)", () => {
     );
     expect(r.iterations).toBe(MAX_ITERATIONS);
     expect(r.results).toHaveLength(MAX_ITERATIONS);
+    expect(r.skippedDataRows).toBe(5);
   });
 
   it("drops oldest passing response bodies first while keeping failures within budget", async () => {
@@ -519,5 +526,26 @@ describe("response memory and data-row caps (#131)", () => {
     expect(r.results[2].responseDropped).toBe(true);
     expect(r.results[3].response).toBeDefined();
     expect(r.results[3].responseDropped).toBeUndefined();
+  });
+
+  it("passes trimmed results to onResult so consumers do not retain evicted bodies", async () => {
+    const items = runItems(folder).slice(0, 1);
+    let consumerResults: RunResult[] = [];
+    const r = await run(
+      async () => ({ ...ok(), body: "x".repeat(10), sizeBytes: 10 }),
+      {
+        iterations: 20,
+        maxRetainedResponseBytes: 25,
+        onResult: (_result, _done, _total, current) => {
+          consumerResults = current;
+        },
+      },
+      items,
+    );
+    const reportRetained = r.results.filter((x) => x.response).length;
+    const consumerRetained = consumerResults.filter((x) => x.response).length;
+    expect(reportRetained).toBe(2);
+    expect(consumerRetained).toBe(2);
+    expect(consumerResults.filter((x) => x.responseDropped)).toHaveLength(18);
   });
 });

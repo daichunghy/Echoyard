@@ -114,8 +114,8 @@ function Runner({
             addToHistory: keepHistory,
           },
         ),
-      onResult: (result, n, total) => {
-        setResults((r) => [...r, result]);
+      onResult: (_result, n, total, currentResults) => {
+        setResults(currentResults);
         setProgress({ done: n, total });
       },
     });
@@ -127,7 +127,9 @@ function Runner({
   const shown = report?.results ?? results;
   const t = report?.totals;
   const detail = selected === null ? undefined : shown[selected];
-  const iterationCount = data ? data.rows.length : iterations;
+  const iterationCount = data
+    ? Math.min(MAX_ITERATIONS, data.rows.length)
+    : iterations;
 
   return (
     <dialog
@@ -261,6 +263,15 @@ function Runner({
               {dataError && (
                 <p role="alert" className="text-xs text-rose-600">
                   {dataError}
+                </p>
+              )}
+              {data && data.rows.length > MAX_ITERATIONS && (
+                <p
+                  role="status"
+                  className="text-xs text-amber-600 dark:text-amber-400"
+                >
+                  Only the first {MAX_ITERATIONS} rows will run (
+                  {data.rows.length - MAX_ITERATIONS} skipped).
                 </p>
               )}
               <p className="text-xs text-muted">
@@ -454,6 +465,12 @@ function Runner({
                         Stopped at the first failure
                       </span>
                     )}
+                    {report?.skippedDataRows ? (
+                      <span className="text-amber-600 dark:text-amber-400">
+                        {report.skippedDataRows} data row
+                        {report.skippedDataRows === 1 ? "" : "s"} skipped
+                      </span>
+                    ) : null}
                   </>
                 )}
                 {!running && !t && (

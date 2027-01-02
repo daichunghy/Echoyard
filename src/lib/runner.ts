@@ -87,6 +87,8 @@ export interface RunReport {
   totals: RunTotals;
   /** Set when the run ended before every request was sent. */
   stopped?: "cancelled" | "failure";
+  /** Number of data-file rows skipped because they exceeded MAX_ITERATIONS. */
+  skippedDataRows?: number;
 }
 
 export interface RunOptions {
@@ -114,8 +116,16 @@ export interface RunOptions {
     variables: Record<string, string>,
     iteration: number,
   ) => Promise<ProxyResult>;
-  /** Called after each result, for live progress. */
-  onResult?: (result: RunResult, done: number, total: number) => void;
+  /**
+   * Called after each result, for live progress. `currentResults` is a
+   * snapshot after memory eviction so UI state does not retain dropped bodies.
+   */
+  onResult?: (
+    result: RunResult,
+    done: number,
+    total: number,
+    currentResults: RunResult[],
+  ) => void;
   /** Waits between requests; replaceable in tests. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   now?: () => Date;
@@ -208,6 +218,10 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
   const now = options.now ?? (() => new Date());
   const wait = options.sleep ?? sleep;
   const items = options.items.filter((i) => i.enabled);
+  const skippedDataRows =
+    options.data && options.data.length > MAX_ITERATIONS
+      ? options.data.length - MAX_ITERATIONS
+      : 0;
   const rows = options.data?.length
     ? options.data.slice(0, MAX_ITERATIONS)
     : undefined;
@@ -303,7 +317,7 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
           retainedBytes -= bytes;
         }
       }
-      options.onResult?.(result, results.length, total);
+      options.onResult?.(result, results.length, total, results.slice());
       if (!result.passed && options.stopOnFailure) {
         stopped = "failure";
         break run;
@@ -320,6 +334,7 @@ export async function runCollection(options: RunOptions): Promise<RunReport> {
     results,
     totals: totals(results),
     ...(stopped ? { stopped } : {}),
+    ...(skippedDataRows > 0 ? { skippedDataRows } : {}),
   };
 }
 
